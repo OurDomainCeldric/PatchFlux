@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 
 import feedparser
 import httpx
 
 from models.news_item import NewsItem
+from relevance import is_excluded_offer
 from sources.base import SourceFetchResult
 
 log = logging.getLogger(__name__)
@@ -126,7 +128,7 @@ def fetch_feed(
     etag: str | None = None,
     last_modified: str | None = None,
     timeout: float = 20.0,
-) -> tuple[int, str | None, str | None, bytes]:
+) -> tuple[int, str | None, str | None, bytes, str | None]:
     """Fetch a feed URL with Conditional GET. Returns (status, etag, last_modified, body)."""
     headers = {"User-Agent": user_agent, "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5"}
     if etag:
@@ -142,7 +144,26 @@ def fetch_feed(
         response.headers.get("ETag"),
         response.headers.get("Last-Modified"),
         response.content,
+        response.headers.get("Retry-After"),
     )
+
+
+def parse_retry_after(value: str | None, *, now: datetime | None = None) -> datetime | None:
+    if not value:
+        return None
+    current = now or datetime.now(UTC)
+    if value.strip().isdigit():
+        try:
+            return current + timedelta(seconds=int(value.strip()))
+        except (OverflowError, ValueError):
+            return datetime.max.replace(tzinfo=UTC)
+    try:
+        parsed = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def parse_feed_to_items(
@@ -167,6 +188,8 @@ def parse_feed_to_items(
         link = (entry.get("link") or "").strip()
         published = _parse_published(entry)
         if not title or not link or not published:
+            continue
+        if is_excluded_offer(source_id, title):
             continue
         if needles is not None:
             low = title.lower()
@@ -195,7 +218,13 @@ def parse_feed_to_items(
                 author=author,
                 canonical_url=link,
                 products=extract_products(title),
-                tags=(),
+                tags=tuple(
+                    str(tag.get("term", "")).lower()
+                    for tag in entry.get("tags", [])
+                    if source_id == "m365-roadmap"
+                    and str(tag.get("term", "")).lower()
+                    in {"in development", "rolling out", "launched"}
+                ),
                 language=language,
             )
         except Exception as exc:  # noqa: BLE001 — log & skip malformed entries
@@ -215,9 +244,10 @@ def fetch_and_parse(
     last_modified: str | None = None,
     default_language: str = "en",
     title_keywords: tuple[str, ...] | None = None,
+    fallback_urls: tuple[str, ...] = (),
 ) -> SourceFetchResult:
     try:
-        status, new_etag, new_last_modified, body = fetch_feed(
+        status, new_etag, new_last_modified, body, retry_after = fetch_feed(
             url, user_agent=user_agent, etag=etag, last_modified=last_modified
         )
     except httpx.HTTPError as exc:
@@ -231,11 +261,29 @@ def fetch_and_parse(
             last_modified=last_modified,
             status="not_modified",
         )
+    if status == 403 and fallback_urls:
+        for fallback_url in fallback_urls:
+            try:
+                status, new_etag, new_last_modified, body, retry_after = fetch_feed(
+                    fallback_url,
+                    user_agent=user_agent,
+                    etag=etag,
+                    last_modified=last_modified,
+                )
+            except httpx.HTTPError as exc:
+                return SourceFetchResult(
+                    source_id=source_id,
+                    status="error",
+                    error=str(exc),
+                )
+            if status < 400 or status == 304:
+                break
     if status >= 400:
         return SourceFetchResult(
             source_id=source_id,
             status="error",
             error=f"HTTP {status}",
+            retry_after=parse_retry_after(retry_after),
         )
 
     items = parse_feed_to_items(

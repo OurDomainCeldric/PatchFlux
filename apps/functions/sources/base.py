@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from models.news_item import NewsItem
 
@@ -15,6 +16,7 @@ class SourceFetchResult:
     last_modified: str | None = None
     status: str = "ok"
     error: str | None = None
+    retry_after: datetime | None = None
 
 
 class SourceAdapter(ABC):

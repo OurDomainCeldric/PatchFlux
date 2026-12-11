@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { fetchHot, type NewsItem } from "@/lib/api";
 import { HotTickerSkeleton } from "@/components/Skeleton";
+import { useAutoRefresh } from "@/lib/useAutoRefresh";
 
 /**
  * A horizontally scrolling ticker of the current "hot" headlines
@@ -19,22 +20,21 @@ export function HotTicker() {
   const locale = useLocale();
   const [items, setItems] = useState<NewsItem[] | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
   const searchParams = useSearchParams();
   const isCommunity = searchParams?.get("tab") === "community";
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchHot({ limit: 10, days: 7 })
-      .then((r) => {
-        if (!cancelled) setItems(r.items);
-      })
-      .catch(() => {
-        if (!cancelled) setItems([]);
-      });
-    return () => {
-      cancelled = true;
-    };
+  const refresh = useCallback(async () => {
+    try {
+      const response = await fetchHot({ limit: 10, days: 7 });
+      setItems(response.items);
+      setRefreshError(false);
+    } catch (error) {
+      setRefreshError(true);
+      throw error;
+    }
   }, []);
+  useAutoRefresh(refresh, true, true);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -45,6 +45,9 @@ export function HotTicker() {
     return () => media.removeEventListener("change", onChange);
   }, []);
 
+  if ((!items || items.length === 0) && refreshError) {
+    return <p role="alert" className="mb-4 text-xs text-red-700">{t("news.refreshError")}</p>;
+  }
   if (!items) return <HotTickerSkeleton />;
   if (items.length === 0) return null;
 
@@ -57,6 +60,7 @@ export function HotTicker() {
       aria-label={t("news.hotTicker")}
       className="mb-4 sm:mb-6 overflow-hidden rounded-lg border border-red-300 bg-gradient-to-r from-red-50 to-red-100/40 dark:border-red-900/60 dark:from-red-950/40 dark:to-red-900/10"
     >
+      {refreshError && <p role="alert" className="px-3 py-1 text-xs">{t("news.refreshError")}</p>}
       <div className="flex items-stretch">
         <div className="flex shrink-0 items-center gap-2 border-r border-red-300/70 bg-red-600 px-3 py-2 text-xs font-bold uppercase tracking-wide text-white dark:border-red-900/70">
           <span aria-hidden>🔥</span>

@@ -13,7 +13,7 @@ An **independent, third-party** aggregator for Microsoft product changes, new fe
 
 ```
 RSS/Atom + M365 Roadmap API
-        ▼  (1×/day, Conditional GET, clear User-Agent)
+        ▼  (5 min / 15 min / 6 h by source, Conditional GET, clear User-Agent)
 Azure Function "ingest" (Python, Timer-Trigger)
         ▼
 Azure Table Storage  (metadata only)
@@ -26,8 +26,15 @@ Next.js Frontend on Azure Static Web Apps
 - **Frontend:** Next.js 15 (App Router, Static Export) + TypeScript + Tailwind + shadcn/ui, i18n DE/EN via `next-intl`
 - **Backend:** Azure Functions, Python 3.11 (v2 programming model)
 - **Storage:** Azure Table Storage
-- **Hosting:** Azure Static Web Apps (Free) + Azure Functions (Consumption)
+- **Hosting:** Azure Static Web Apps (Standard) + Azure Functions (Consumption)
 - **Region:** `westeurope` — cheapest DSGVO-compliant EU region
+
+The website refreshes its news and hot ticker every 30 seconds while visible.
+New headlines are offered without discarding already loaded pages. A compact
+standalone ticker is available at `/widget/de/` and `/widget/en/`. The widget
+is not currently intended for embedding in an iframe.
+
+For a contributor-oriented system walkthrough, see [docs/architecture.md](docs/architecture.md). For prioritized follow-up work, see [docs/backlog.md](docs/backlog.md).
 
 ## Monorepo layout
 
@@ -62,6 +69,8 @@ func start
 - **Subscription:** stored as the `AZURE_SUBSCRIPTION_ID` GitHub Actions secret; export `AZURE_SUBSCRIPTION_ID` locally for manual `az` runs.
 - **Resource Group:** `RG-NewsBot`
 - **Region:** `westeurope`
+
+Current live note: as of April 27, 2026, `patchflux.de/api/*` is working again via the linked Azure Function App on the Static Web App Standard plan.
 
 See [infra/README.md](infra/README.md) for Bicep deployment.
 

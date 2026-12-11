@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 import httpx
 
 from models.news_item import NewsItem
-from sources._rss import MICROSOFT_TITLE_KEYWORDS
+from sources._rss import MICROSOFT_TITLE_KEYWORDS, parse_retry_after
 from sources.base import SourceAdapter, SourceFetchResult
 
 log = logging.getLogger(__name__)
@@ -151,6 +151,7 @@ class CISAKEVAdapter(SourceAdapter):
                 source_id=self.source_id,
                 status="error",
                 error=f"HTTP {response.status_code}",
+                retry_after=parse_retry_after(response.headers.get("Retry-After")),
             )
 
         try:
