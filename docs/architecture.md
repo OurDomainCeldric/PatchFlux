@@ -50,10 +50,24 @@ The main entry point is [apps/functions/function_app.py](/F:/GitRepos/PatchFlux/
 
 ### Ingest scheduling
 
-- `ingest_timer_high`: every 30 minutes for `msrc` and `cisa-kev`
-- `ingest_timer_mid`: hourly at minute `15` for blogs and news feeds
-- `ingest_timer_low`: every 6 hours at minute `05` UTC for `m365-roadmap` and `azure-updates`
+- `ingest_timer_high`: every 5 minutes for `msrc` and `cisa-kev`
+- `ingest_timer_mid`: every 15 minutes at minutes `02`, `17`, `32`, `47` for blogs and news feeds
+- `ingest_timer_low`: every 6 hours at minute `05` UTC for `m365-roadmap`
+- `ingest_timer_azure_updates`: every 6 hours at minute `08` UTC for `azure-updates`, independently of the roadmap run
 - `ingest_http`: manual ingest trigger protected by Function auth
+
+Failed fetches are backed off per source in `SourceHealth`; HTTP 429 starts with
+at least one hour, other errors with five minutes, and subsequent errors increase
+the delay up to six hours. A longer valid `Retry-After` takes precedence. Manual
+ingests also respect this backoff. Successful fetches reset it. Conditional GET
+validators survive failures.
+
+The official roadmap bypasses the optional AI gate because its entries are
+already in scope; news writes use same-partition transactions of at most 100
+entities. On December 11, 2026, production telemetry showed repeated five-minute
+roadmap timer timeouts with substantial AI activity, preventing the following
+Azure Updates fetch. These changes address that observed failure mode but must
+be verified in production after deployment.
 
 ### Public read endpoints
 
@@ -122,6 +136,9 @@ Current frontend responsibilities:
 - split the feed into `news` and `community`
 - apply filters for source, product, language, time range, deduplication, hot-only, and topics
 - render a `hot` ticker
+- refresh the news list and hot ticker every 30 seconds while visible; preserve
+  loaded pages and offer newly found headlines without moving the reader
+- provide compact standalone tickers at `/widget/de/` and `/widget/en/`
 - expose footer links, legal pages, and feed links
 
 Important frontend entry points:
@@ -143,6 +160,35 @@ The intended hosting model is:
 - Azure Static Web Apps for the static frontend
 - Azure Functions on Consumption for ingest and read APIs
 - Azure Table Storage for persistence
+
+The news and hot endpoints use a 10-second browser/shared-cache lifetime and no
+stale-while-revalidate window. Source freshness additionally depends on the
+publisher's own feed update interval and the ingestion schedule. Refresh errors
+retain previously displayed content and are retried with bounded backoff.
+Widget routes inherit the existing anti-framing headers and are not embeddable.
+
+Clearly labelled Heise promotional offers are excluded both on ingest and when
+reading existing `NewsItems`; the stored rows are not deleted. Other sources and
+ordinary articles about workshops are not excluded by that rule. Product and
+topic aggregate counts can still include previously stored offers until a
+separately reviewed cleanup.
+
+### Rollout checks
+
+- The schedules above describe the repository, not necessarily the currently
+  deployed app. Verify publisher polling policies, Function/Storage/AI costs and
+  alerts before deploying the more frequent schedule.
+- Check the deployed Static Web App SKU and linked backend before any Bicep
+  deployment: `main.bicep` declares Free, while the production app was observed
+  as Standard on December 11, 2026. A blind infrastructure deployment could
+  change the live hosting configuration.
+- After a staged deployment, check the last attempt and success for each source,
+  timer completion durations, rate-limit errors, API cache headers, and widget
+  refresh from the public site. Confirm both roadmap and Azure Updates complete.
+- Timer and manual ingests share a conditional Table Storage lock per source.
+  Abandoned locks expire after 15 minutes; the lease is not renewed, so
+  investigate any individual source taking close to that long. The function
+  response reports sources skipped because they are locked or in backoff.
 
 ## Public Surfaces
 

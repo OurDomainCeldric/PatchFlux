@@ -69,6 +69,7 @@ export function SourcesList() {
                 <th className="py-2 pr-4">{t("sources.itemsLastRun")}</th>
                 <th className="py-2 pr-4">{t("sources.lastAttempt")}</th>
                 <th className="py-2 pr-4">{t("sources.lastSuccess")}</th>
+                <th className="py-2 pr-4">{t("sources.nextFetch")}</th>
                 <th className="py-2 pr-4">{t("sources.lastFetch")}</th>
                 <th className="py-2">{t("sources.error")}</th>
               </tr>
@@ -100,6 +101,11 @@ export function SourcesList() {
                     {source.lastSuccessAt
                       ? dateFormatter.format(new Date(source.lastSuccessAt))
                       : t("sources.never")}
+                  </td>
+                  <td className="py-2 pr-4 text-xs text-zinc-500">
+                    {source.nextFetchAt
+                      ? dateFormatter.format(new Date(source.nextFetchAt))
+                      : "—"}
                   </td>
                   <td className="py-2 pr-4 text-xs text-zinc-500">
                     {source.lastFetchAt

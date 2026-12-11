@@ -35,7 +35,7 @@ def test_never_fetched_source_is_classified_as_never() -> None:
 
 def test_recent_error_is_classified_as_error() -> None:
     now = datetime(2026, 4, 27, 12, 0, tzinfo=UTC)
-    recent = now - timedelta(hours=1)
+    recent = now - timedelta(minutes=5)
     assert (
         _classify_source_state(
             source_id="msrc",
@@ -69,7 +69,7 @@ def test_recent_attempt_with_old_success_is_classified_as_stale() -> None:
         _classify_source_state(
             source_id="msrc",
             last_status="ok",
-            last_attempt_at=now - timedelta(hours=1),
+            last_attempt_at=now - timedelta(minutes=5),
             last_success_at=now - STALE_WINDOW - timedelta(minutes=5),
             now=now,
         )
@@ -105,3 +105,23 @@ def test_recent_success_is_classified_as_ok() -> None:
         )
         == "ok"
     )
+
+
+def test_source_windows_follow_timer_cadence() -> None:
+    now = datetime(2026, 4, 27, 12, 0, tzinfo=UTC)
+    old = now - timedelta(minutes=45)
+    args = {"last_status": "ok", "last_attempt_at": old, "last_success_at": old, "now": now}
+    assert _classify_source_state(source_id="msrc", **args) == "timer_not_firing"
+    assert _classify_source_state(source_id="heise", **args) == "ok"
+
+
+def test_error_in_backoff_is_not_misreported_as_stopped_timer() -> None:
+    now = datetime(2026, 4, 27, 12, 0, tzinfo=UTC)
+    assert _classify_source_state(
+        source_id="msrc",
+        last_status="error",
+        last_attempt_at=now - timedelta(hours=1),
+        last_success_at=now - timedelta(hours=2),
+        next_fetch_at=now + timedelta(hours=1),
+        now=now,
+    ) == "error"

@@ -17,9 +17,10 @@ HTTP routes
 
 Timer triggers
 --------------
-- ``ingest_timer_high``  – every 30 min: MSRC (security)
-- ``ingest_timer_mid``   – hourly: Heise, Borns, Tech Community, Windows blogs
-- ``ingest_timer_low``   – every 6 h: M365 Roadmap, Azure Updates
+- ``ingest_timer_high``  – every 5 min: MSRC and CISA KEV
+- ``ingest_timer_mid``   – every 15 min: Heise, Borns, Tech Community, Windows blogs
+- ``ingest_timer_low``   – every 6 h: M365 Roadmap
+- ``ingest_timer_azure_updates`` – every 6 h: Azure Updates
 """
 from __future__ import annotations
 
@@ -37,11 +38,11 @@ from xml.sax.saxutils import escape as xml_escape
 import azure.functions as func
 
 from ai.budget import BudgetTracker
-from ai.gate import GateRunStats, build_gate
-from config import get_settings
+from ai.gate import AIRelevanceGate, GateRunStats, build_gate
+from config import Settings, get_settings
 from priority import compute_priority
 from sources.azure_updates import AzureUpdatesAdapter
-from sources.base import SourceAdapter
+from sources.base import SourceAdapter, SourceFetchResult
 from sources.bleeping_computer import BleepingComputerAdapter
 from sources.borns_it import BornsITAdapter
 from sources.cisa import CISAAdvisoriesAdapter
@@ -93,9 +94,10 @@ MID_FREQ_SOURCES = {
 LOW_FREQ_SOURCES = {"m365-roadmap", "azure-updates"}
 DISABLED_SOURCE_IDS = {"reddit-sysadmin", "reddit-microsoft"}
 
-# If a source has not been fetched successfully within this window, /health
-# reports it as stale.
+# Allow several missed runs for each cadence before reporting a stale source.
 STALE_WINDOW = timedelta(hours=26)
+HIGH_STALE_WINDOW = timedelta(minutes=30)
+MID_STALE_WINDOW = timedelta(minutes=90)
 HEALTHY_SOURCE_STATUSES = {"ok", "not_modified"}
 
 # Adapter error messages often embed absolute file paths, IP addresses,
@@ -207,6 +209,7 @@ class SourceHealthView:
     last_attempt_at: str | None
     last_fetch_at: str | None
     last_success_at: str | None
+    next_fetch_at: str | None
     items_last_run: int
 
 
@@ -225,16 +228,25 @@ def _classify_source_state(
     last_attempt_at: datetime | None,
     last_success_at: datetime | None,
     now: datetime,
+    next_fetch_at: datetime | None = None,
 ) -> str:
     if not _is_enabled_source_id(source_id):
         return "disabled"
     if last_attempt_at is None and last_success_at is None:
         return "never"
-    if last_attempt_at is None or (now - last_attempt_at) > STALE_WINDOW:
+    if source_id in HIGH_FREQ_SOURCES:
+        stale_window = HIGH_STALE_WINDOW
+    elif source_id in MID_FREQ_SOURCES:
+        stale_window = MID_STALE_WINDOW
+    else:
+        stale_window = STALE_WINDOW
+    if last_status == "error" and next_fetch_at and next_fetch_at > now:
+        return "error"
+    if last_attempt_at is None or (now - last_attempt_at) > stale_window:
         return "timer_not_firing"
     if last_status == "error":
         return "error"
-    if last_success_at is None or (now - last_success_at) > STALE_WINDOW:
+    if last_success_at is None or (now - last_success_at) > stale_window:
         return "stale"
     if last_status == "not_modified":
         return "not_modified"
@@ -260,12 +272,14 @@ def _list_source_health_views() -> list[SourceHealthView]:
         last_fetch_at = _as_utc_datetime(ent.get("LastFetchAt"))
         last_attempt_at = _as_utc_datetime(ent.get("LastAttemptAt")) or last_fetch_at
         last_success_at = _as_utc_datetime(ent.get("LastSuccessAt")) or last_fetch_at
+        next_fetch_at = _as_utc_datetime(ent.get("NextFetchAt"))
         state = _classify_source_state(
             source_id=source_id,
             last_status=last_status,
             last_attempt_at=last_attempt_at,
             last_success_at=last_success_at,
             now=now,
+            next_fetch_at=next_fetch_at,
         )
         views.append(
             SourceHealthView(
@@ -277,10 +291,100 @@ def _list_source_health_views() -> list[SourceHealthView]:
                 last_attempt_at=last_attempt_at.isoformat() if last_attempt_at else None,
                 last_fetch_at=last_fetch_at.isoformat() if last_fetch_at else None,
                 last_success_at=last_success_at.isoformat() if last_success_at else None,
+                next_fetch_at=(
+                    next_fetch_at.isoformat()
+                    if next_fetch_at and next_fetch_at > now
+                    else None
+                ),
                 items_last_run=int(ent.get("ItemsLastRun") or 0),
             )
         )
     return views
+
+
+def _source_backoff(
+    result: SourceFetchResult, previous_errors: int, now: datetime
+) -> tuple[int, datetime | None]:
+    if result.status != "error":
+        return 0, None
+    errors = min(max(previous_errors, 0) + 1, 16)
+    base_minutes = 60 if result.error and "HTTP 429" in result.error else 5
+    delay = timedelta(minutes=min(base_minutes * 2 ** (errors - 1), 360))
+    retry_at = now + delay
+    if result.retry_after is not None:
+        retry_at = max(retry_at, result.retry_after)
+    return errors, retry_at
+
+
+def _ingest_source(
+    adapter: SourceAdapter,
+    store: NewsStore,
+    settings: Settings,
+    gate: AIRelevanceGate | None,
+    gate_stats: GateRunStats,
+) -> tuple[int, str | None]:
+    previous = store.get_source_health(adapter.source_id) or {}
+    next_fetch_at = _as_utc_datetime(previous.get("NextFetchAt"))
+    if next_fetch_at and next_fetch_at > datetime.now(UTC):
+        log.warning("Skipping %s until %s due to source backoff", adapter.source_id, next_fetch_at)
+        return 0, next_fetch_at.isoformat()
+
+    etag = previous.get("ETag") or None
+    last_modified = previous.get("LastModified") or None
+    if adapter.source_id == "m365-roadmap" and not store.roadmap_items():
+        etag = None
+        last_modified = None
+
+    log.info("Fetching %s", adapter.source_id)
+    start = time.monotonic()
+    try:
+        result = adapter.fetch(
+            user_agent=settings.user_agent,
+            etag=etag,
+            last_modified=last_modified,
+        )
+    except Exception as exc:  # noqa: BLE001 — isolate one failing adapter
+        log.exception("Adapter %s crashed", adapter.source_id)
+        result = SourceFetchResult(
+            source_id=adapter.source_id,
+            status="error",
+            error=_safe_error_summary(exc),
+        )
+
+    written = 0
+    if result.items:
+        if adapter.source_id == "m365-roadmap":
+            store.index_roadmap(result.items)
+        items_to_write = result.items
+        if gate is not None:
+            items_to_write = gate.process(
+                list(result.items), source_id=adapter.source_id, stats=gate_stats,
+            )
+        if items_to_write:
+            written = store.upsert_many(items_to_write)
+
+    consecutive_errors, retry_at = _source_backoff(
+        result, int(previous.get("ConsecutiveErrors") or 0), datetime.now(UTC)
+    )
+    store.record_source_health(
+        source_id=adapter.source_id,
+        status=result.status,
+        error=_safe_error_summary(result.error),
+        etag=result.etag,
+        last_modified=result.last_modified,
+        items_last_run=written,
+        consecutive_errors=consecutive_errors,
+        next_fetch_at=retry_at,
+    )
+    duration_ms = int((time.monotonic() - start) * 1000)
+    log.info(json.dumps({
+        "event": "ingest.source",
+        "source": adapter.source_id,
+        "status": result.status,
+        "written": written,
+        "duration_ms": duration_ms,
+    }))
+    return written, None
 
 
 def _run_ingest(source_ids: Iterable[str] | None = None) -> dict:
@@ -311,79 +415,29 @@ def _run_ingest(source_ids: Iterable[str] | None = None) -> dict:
     gate_stats = GateRunStats()
 
     totals: dict[str, int] = {}
+    skipped: dict[str, str] = {}
+    busy: list[str] = []
 
     for index, adapter in enumerate(adapters):
         if index > 0:
             time.sleep(INTER_SOURCE_DELAY_SECONDS)
 
-        previous = store.get_source_health(adapter.source_id) or {}
-        etag = previous.get("ETag") or None
-        last_modified = previous.get("LastModified") or None
-        if adapter.source_id == "m365-roadmap" and not store.roadmap_items():
-            # The new index needs a full first snapshot, even if news was already fetched.
-            etag = None
-            last_modified = None
-
-        log.info("Fetching %s", adapter.source_id)
-        start = time.monotonic()
-        try:
-            result = adapter.fetch(
-                user_agent=settings.user_agent,
-                etag=etag,
-                last_modified=last_modified,
-            )
-        except Exception as exc:  # noqa: BLE001 — never let one bad source kill the run
-            # Full stack trace goes to App Insights only; the public
-            # ``/api/sources`` endpoint must never expose file paths,
-            # library internals or line numbers. Store a short category so
-            # operators can still differentiate error classes in logs.
-            log.exception("Adapter %s crashed", adapter.source_id)
-            store.record_source_health(
-                source_id=adapter.source_id,
-                status="error",
-                error=_safe_error_summary(exc),
-                items_last_run=0,
-            )
-            totals[adapter.source_id] = 0
-            continue
-
-        written = 0
-        if result.items:
-            if adapter.source_id == "m365-roadmap":
-                store.index_roadmap(result.items)
-            items_to_write = result.items
-            if gate is not None:
-                items_to_write = gate.process(
-                    list(result.items),
-                    source_id=adapter.source_id,
-                    stats=gate_stats,
-                )
-            if items_to_write:
-                written = store.upsert_many(items_to_write)
-
-        store.record_source_health(
-            source_id=adapter.source_id,
-            status=result.status,
-            error=_safe_error_summary(result.error),
-            etag=result.etag,
-            last_modified=result.last_modified,
-            items_last_run=written,
-        )
-        totals[adapter.source_id] = written
-        duration_ms = int((time.monotonic() - start) * 1000)
-        log.info(
-            json.dumps(
-                {
-                    "event": "ingest.source",
-                    "source": adapter.source_id,
-                    "status": result.status,
-                    "written": written,
-                    "duration_ms": duration_ms,
-                }
-            )
-        )
+        with store.source_lock(adapter.source_id) as acquired:
+            if not acquired:
+                log.warning("Skipping %s: another ingest holds its lock", adapter.source_id)
+                totals[adapter.source_id] = 0
+                busy.append(adapter.source_id)
+                continue
+            written, retry_at = _ingest_source(adapter, store, settings, gate, gate_stats)
+            totals[adapter.source_id] = written
+            if retry_at:
+                skipped[adapter.source_id] = retry_at
 
     response: dict = {"written": totals}
+    if skipped:
+        response["skipped_until"] = skipped
+    if busy:
+        response["skipped_busy"] = busy
     if gate is not None:
         response["ai_gate"] = gate_stats.to_dict()
         log.info(json.dumps({"event": "ingest.ai_gate", **gate_stats.to_dict()}))
@@ -394,18 +448,18 @@ def _run_ingest(source_ids: Iterable[str] | None = None) -> dict:
 
 
 @app.function_name(name="ingest_timer_high")
-@app.schedule(schedule="0 */30 * * * *", arg_name="timer", run_on_startup=False, use_monitor=True)
+@app.schedule(schedule="0 */5 * * * *", arg_name="timer", run_on_startup=False, use_monitor=True)
 def ingest_timer_high(timer: func.TimerRequest) -> None:
-    """High-frequency fetch for security sources (MSRC) every 30 min."""
+    """High-frequency fetch for security sources every five minutes."""
     log.info("ingest_timer_high fired (past_due=%s)", timer.past_due)
     result = _run_ingest(HIGH_FREQ_SOURCES)
     log.info("ingest_timer_high done: %s", result)
 
 
 @app.function_name(name="ingest_timer_mid")
-@app.schedule(schedule="0 15 * * * *", arg_name="timer", run_on_startup=False, use_monitor=True)
+@app.schedule(schedule="0 2,17,32,47 * * * *", arg_name="timer", run_on_startup=False, use_monitor=True)
 def ingest_timer_mid(timer: func.TimerRequest) -> None:
-    """Hourly fetch for blogs & news (offset :15)."""
+    """Fetch blogs and news every 15 minutes, offset from security sources."""
     log.info("ingest_timer_mid fired (past_due=%s)", timer.past_due)
     result = _run_ingest(MID_FREQ_SOURCES)
     log.info("ingest_timer_mid done: %s", result)
@@ -414,10 +468,19 @@ def ingest_timer_mid(timer: func.TimerRequest) -> None:
 @app.function_name(name="ingest_timer_low")
 @app.schedule(schedule="0 5 */6 * * *", arg_name="timer", run_on_startup=False, use_monitor=True)
 def ingest_timer_low(timer: func.TimerRequest) -> None:
-    """Fetch roadmap & update feeds every six hours (offset :05 UTC)."""
+    """Fetch the roadmap every six hours (offset :05 UTC)."""
     log.info("ingest_timer_low fired (past_due=%s)", timer.past_due)
-    result = _run_ingest(LOW_FREQ_SOURCES)
+    result = _run_ingest({"m365-roadmap"})
     log.info("ingest_timer_low done: %s", result)
+
+
+@app.function_name(name="ingest_timer_azure_updates")
+@app.schedule(schedule="0 8 */6 * * *", arg_name="timer", run_on_startup=False, use_monitor=True)
+def ingest_timer_azure_updates(timer: func.TimerRequest) -> None:
+    """Fetch Azure updates independently so roadmap failures cannot block it."""
+    log.info("ingest_timer_azure_updates fired (past_due=%s)", timer.past_due)
+    result = _run_ingest({"azure-updates"})
+    log.info("ingest_timer_azure_updates done: %s", result)
 
 
 # ---- HTTP: admin ingest (FUNCTION-level key) --------------------------------
@@ -616,14 +679,16 @@ def _json_response(
     *,
     status_code: int = 200,
     cache_seconds: int | None = None,
+    stale_seconds: int | None = None,
     extra_headers: dict[str, str] | None = None,
 ) -> func.HttpResponse:
     body = json.dumps(data).encode("utf-8")
     headers: dict[str, str] = {}
     if cache_seconds is not None:
+        stale = cache_seconds * 2 if stale_seconds is None else stale_seconds
         headers["Cache-Control"] = (
             f"public, max-age={cache_seconds}, "
-            f"stale-while-revalidate={cache_seconds * 2}"
+            f"stale-while-revalidate={stale}"
         )
         headers["ETag"] = _etag_for(body)
     if extra_headers:
@@ -757,7 +822,7 @@ def api_news(req: func.HttpRequest) -> func.HttpResponse:
         )
     )
 
-    return _json_response(payload, cache_seconds=300)
+    return _json_response(payload, cache_seconds=10, stale_seconds=0)
 
 
 @app.function_name(name="api_sources")
@@ -773,6 +838,7 @@ def api_sources(req: func.HttpRequest) -> func.HttpResponse:
             "lastAttemptAt": view.last_attempt_at,
             "lastFetchAt": view.last_fetch_at,
             "lastSuccessAt": view.last_success_at,
+            "nextFetchAt": view.next_fetch_at,
             "lastStatus": view.last_status,
             "lastError": view.last_error,
         }
@@ -840,7 +906,8 @@ def api_hot(req: func.HttpRequest) -> func.HttpResponse:
     hot = [i for i in serialized if i["priority"] >= 2][:limit]
     return _json_response(
         {"items": hot, "count": len(hot)},
-        cache_seconds=300,
+        cache_seconds=10,
+        stale_seconds=0,
     )
 
 

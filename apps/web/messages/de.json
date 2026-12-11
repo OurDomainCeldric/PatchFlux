@@ -69,7 +69,17 @@
     "hotAria": "Als kritisch oder EU-relevant markiert",
     "hotToday": "Top-News",
     "hotTicker": "Ticker mit Top-News",
-    "contentLanguage": "Sprache des Artikels"
+    "contentLanguage": "Sprache des Artikels",
+    "lastUpdated": "Zuletzt aktualisiert: {time}",
+    "refreshError": "Aktualisierung fehlgeschlagen. Wir versuchen es erneut.",
+    "showNew": "{count, plural, one {1 neue Meldung anzeigen} other {# neue Meldungen anzeigen}}"
+  },
+  "widget": {
+    "title": "Newsticker",
+    "loading": "Meldungen werden geladen …",
+    "empty": "Zurzeit keine Meldungen verfügbar.",
+    "openSite": "Alle Meldungen auf PatchFlux",
+    "disclaimer": "Unabhängiger Nachrichten-Aggregator"
   },
   "roadmap": {
     "back": "Zurück zu den News",
@@ -122,6 +132,7 @@
     "lastFetch": "Letzter erfolgreicher Abruf",
     "lastAttempt": "Letzter Versuch",
     "lastSuccess": "Letzter Erfolg",
+    "nextFetch": "Wiederholung frühestens",
     "status": "Status",
     "error": "Fehler",
     "never": "noch nie",

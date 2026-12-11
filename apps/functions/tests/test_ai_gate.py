@@ -220,3 +220,14 @@ def test_gate_bypasses_high_frequency_security_sources_without_calls() -> None:
     assert stats.bypassed == 2
     assert stats.per_source["msrc"]["bypassed"] == 2
     assert client.calls == []
+
+
+def test_gate_bypasses_official_roadmap_without_calls() -> None:
+    client = _FakeClient([])
+    stats = GateRunStats()
+    items = [_mk_item("Microsoft 365 feature")]
+    assert _gate(client).process(items, source_id="m365-roadmap", stats=stats) == items
+    assert stats.calls == 0
+    assert stats.bypassed == 1
+    assert stats.per_source["m365-roadmap"]["bypassed"] == 1
+    assert client.calls == []

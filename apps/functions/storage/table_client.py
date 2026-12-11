@@ -18,13 +18,16 @@ import json
 import logging
 import uuid
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
+from azure.core import MatchConditions
+from azure.core.exceptions import ResourceExistsError, ResourceModifiedError, ResourceNotFoundError
 from azure.data.tables import TableClient, TableServiceClient, UpdateMode
 
 from models.news_item import NewsItem
+from relevance import is_excluded_offer
 from topics import compute_topics
 
 _INVERTED_TS_BASE = 9_999_999_999
@@ -209,13 +212,21 @@ class NewsStore:
             return list(client.query_entities("PartitionKey eq 'features'"))
 
     def upsert_many(self, items: Iterable[NewsItem]) -> int:
-        """Upsert a batch of items. Returns number of items written."""
+        """Upsert items in same-partition transactions of at most 100 entities."""
+        partitions: dict[str, dict[str, dict]] = {}
+        for item in items:
+            entity = news_item_to_entity(item)
+            partitions.setdefault(entity["PartitionKey"], {})[entity["RowKey"]] = entity
         count = 0
         with self._news_client() as client:
-            for item in items:
-                entity = news_item_to_entity(item)
-                client.upsert_entity(entity, mode=UpdateMode.MERGE)
-                count += 1
+            for entities in partitions.values():
+                batch = list(entities.values())
+                for start in range(0, len(batch), 100):
+                    chunk = batch[start:start + 100]
+                    client.submit_transaction([
+                        ("upsert", entity, {"mode": UpdateMode.MERGE}) for entity in chunk
+                    ])
+                    count += len(chunk)
         return count
 
     def query_page(
@@ -289,6 +300,8 @@ class NewsStore:
                     continue
 
                 for ent in entities:
+                    if is_excluded_offer(str(ent.get("SourceId") or ""), str(ent.get("Title") or "")):
+                        continue
                     if product and product.lower() not in (ent.get("Products") or "").lower():
                         continue
                     if search_low and search_low not in (ent.get("Title") or "").lower():
@@ -424,6 +437,57 @@ class NewsStore:
 
     # ---- SourceHealth ---------------------------------------------------
 
+    @contextmanager
+    def source_lock(self, source_id: str) -> Iterator[bool]:
+        """Serialize timer and manual fetches; recover abandoned locks after 15 minutes."""
+        now = datetime.now(UTC)
+        entity = {
+            "PartitionKey": "source-locks",
+            "RowKey": source_id,
+            "ExpiresAt": now + timedelta(minutes=15),
+        }
+        with self._health_client() as client:
+            try:
+                metadata = client.create_entity(entity)
+            except ResourceExistsError:
+                try:
+                    previous = client.get_entity(partition_key="source-locks", row_key=source_id)
+                except ResourceNotFoundError:
+                    yield False
+                    return
+                expires = previous.get("ExpiresAt")
+                if not isinstance(expires, datetime):
+                    raise ValueError(f"Invalid source lock expiry for {source_id}") from None
+                if expires.tzinfo is None:
+                    expires = expires.replace(tzinfo=UTC)
+                if expires > now:
+                    yield False
+                    return
+                etag = previous.metadata.get("etag")
+                if not etag:
+                    raise ValueError(f"Missing source lock ETag for {source_id}") from None
+                try:
+                    metadata = client.update_entity(
+                        entity, mode=UpdateMode.REPLACE, etag=etag,
+                        match_condition=MatchConditions.IfNotModified,
+                    )
+                except (ResourceModifiedError, ResourceNotFoundError):
+                    yield False
+                    return
+            lock_etag = metadata.get("etag")
+            if not lock_etag:
+                raise ValueError(f"Missing acquired source lock ETag for {source_id}")
+            try:
+                yield True
+            finally:
+                try:
+                    client.delete_entity(
+                        partition_key="source-locks", row_key=source_id, etag=lock_etag,
+                        match_condition=MatchConditions.IfNotModified,
+                    )
+                except ResourceModifiedError:
+                    log.warning("Source lock for %s expired before release", source_id)
+
     def record_source_health(
         self,
         *,
@@ -433,6 +497,8 @@ class NewsStore:
         etag: str | None = None,
         last_modified: str | None = None,
         items_last_run: int | None = None,
+        consecutive_errors: int = 0,
+        next_fetch_at: datetime | None = None,
     ) -> None:
         now = datetime.now(UTC)
         entity: dict[str, object] = {
@@ -441,9 +507,12 @@ class NewsStore:
             "LastAttemptAt": now,
             "LastStatus": status,
             "LastError": (error or "")[:500],
-            "ETag": etag or "",
-            "LastModified": last_modified or "",
+            "ConsecutiveErrors": consecutive_errors,
+            "NextFetchAt": next_fetch_at or now,
         }
+        if status != "error":
+            entity["ETag"] = etag or ""
+            entity["LastModified"] = last_modified or ""
         if status != "error":
             entity["LastFetchAt"] = now
         if status in {"ok", "not_modified"}:
@@ -457,7 +526,7 @@ class NewsStore:
         with self._health_client() as client:
             try:
                 return client.get_entity(partition_key="sources", row_key=source_id)
-            except Exception:  # noqa: BLE001
+            except ResourceNotFoundError:
                 return None
 
     def list_source_health(self) -> Iterator[dict]:

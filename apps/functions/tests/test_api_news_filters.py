@@ -58,5 +58,6 @@ def test_api_news_can_exclude_cves_without_hiding_untagged(monkeypatch) -> None:
     payload = json.loads(response.get_body())
 
     assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "public, max-age=10, stale-while-revalidate=0"
     assert payload["count"] == 1
     assert payload["items"][0]["title"] == "Windows admins discuss April servicing rollout"

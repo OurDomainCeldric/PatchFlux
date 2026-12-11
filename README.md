@@ -13,7 +13,7 @@ An **independent, third-party** aggregator for Microsoft product changes, new fe
 
 ```
 RSS/Atom + M365 Roadmap API
-        ▼  (1×/day, Conditional GET, clear User-Agent)
+        ▼  (5 min / 15 min / 6 h by source, Conditional GET, clear User-Agent)
 Azure Function "ingest" (Python, Timer-Trigger)
         ▼
 Azure Table Storage  (metadata only)
@@ -28,6 +28,11 @@ Next.js Frontend on Azure Static Web Apps
 - **Storage:** Azure Table Storage
 - **Hosting:** Azure Static Web Apps (Standard) + Azure Functions (Consumption)
 - **Region:** `westeurope` — cheapest DSGVO-compliant EU region
+
+The website refreshes its news and hot ticker every 30 seconds while visible.
+New headlines are offered without discarding already loaded pages. A compact
+standalone ticker is available at `/widget/de/` and `/widget/en/`. The widget
+is not currently intended for embedding in an iframe.
 
 For a contributor-oriented system walkthrough, see [docs/architecture.md](docs/architecture.md). For prioritized follow-up work, see [docs/backlog.md](docs/backlog.md).
 

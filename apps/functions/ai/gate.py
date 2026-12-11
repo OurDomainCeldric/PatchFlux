@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 
 # Some feeds are already deterministically in scope and high-volume enough
 # that per-item LLM classification is pure latency and timeout risk.
-_SOURCE_BYPASS_IDS = frozenset({"msrc", "cisa-kev"})
+_SOURCE_BYPASS_IDS = frozenset({"msrc", "cisa-kev", "m365-roadmap"})
 
 
 _SYSTEM_PROMPT = (

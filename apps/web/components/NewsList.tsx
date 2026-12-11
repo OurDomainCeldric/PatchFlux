@@ -21,6 +21,7 @@ import {
   type FilterState,
 } from "@/components/FilterBar";
 import { NewsListSkeleton } from "@/components/Skeleton";
+import { useAutoRefresh } from "@/lib/useAutoRefresh";
 
 const PAGE_SIZE = 50;
 
@@ -59,7 +60,12 @@ export function NewsList({ pathname }: NewsListProps) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [pendingItems, setPendingItems] = useState<NewsItem[]>([]);
+  const [refreshError, setRefreshError] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const requestIdRef = useRef(0);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const hasNoSelectedTopics = filters.topics.size === 0;
 
   const fetchOptions = useMemo(() => {
@@ -93,6 +99,10 @@ export function NewsList({ pathname }: NewsListProps) {
     setItems(null);
     setNextCursor(null);
     setError(null);
+    setPendingItems([]);
+    setRefreshError(false);
+    setLastUpdated(null);
+    setLoadingMore(false);
     if (hasNoSelectedTopics) {
       setItems([]);
       return;
@@ -102,12 +112,37 @@ export function NewsList({ pathname }: NewsListProps) {
         if (requestIdRef.current !== requestId) return;
         setItems(response.items);
         setNextCursor(response.nextCursor);
+        setLastUpdated(new Date());
       })
       .catch((err: unknown) => {
         if (requestIdRef.current !== requestId) return;
         setError(err instanceof Error ? err.message : String(err));
       });
   }, [fetchOptions, hasNoSelectedTopics]);
+
+  const refreshNews = useCallback(async () => {
+    const requestId = requestIdRef.current;
+    try {
+      const response = await fetchNews(fetchOptions);
+      if (requestId !== requestIdRef.current) return;
+      const current = itemsRef.current;
+      if (!current) return;
+      const knownIds = new Set(current.map((item) => item.id));
+      const newItems = response.items.filter((item) => !knownIds.has(item.id));
+      if (current.length === 0) {
+        setItems(response.items);
+        setNextCursor(response.nextCursor);
+      } else {
+        setPendingItems(newItems);
+      }
+      setRefreshError(false);
+      setLastUpdated(new Date());
+    } catch (err) {
+      if (requestId === requestIdRef.current) setRefreshError(true);
+      throw err;
+    }
+  }, [fetchOptions]);
+  useAutoRefresh(refreshNews, items !== null && !error && !hasNoSelectedTopics);
 
   useEffect(() => {
     if (!items || items.length === 0) {
@@ -150,15 +185,22 @@ export function NewsList({ pathname }: NewsListProps) {
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
+    const requestId = requestIdRef.current;
     setLoadingMore(true);
     try {
       const response = await fetchNews({ ...fetchOptions, cursor: nextCursor });
-      setItems((prev) => [...(prev ?? []), ...response.items]);
+      if (requestId !== requestIdRef.current) return;
+      setItems((prev) => {
+        const existing = new Set((prev ?? []).map((item) => item.id));
+        return [...(prev ?? []), ...response.items.filter((item) => !existing.has(item.id))];
+      });
       setNextCursor(response.nextCursor);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (requestId === requestIdRef.current) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      setLoadingMore(false);
+      if (requestId === requestIdRef.current) setLoadingMore(false);
     }
   }, [nextCursor, loadingMore, fetchOptions]);
 
@@ -192,15 +234,20 @@ export function NewsList({ pathname }: NewsListProps) {
           onClick={() => {
             setError(null);
             requestIdRef.current++;
+            const requestId = requestIdRef.current;
             setItems(null);
             fetchNews(fetchOptions)
               .then((response) => {
+                if (requestId !== requestIdRef.current) return;
                 setItems(response.items);
                 setNextCursor(response.nextCursor);
+                setLastUpdated(new Date());
               })
-              .catch((err: unknown) =>
-                setError(err instanceof Error ? err.message : String(err)),
-              );
+              .catch((err: unknown) => {
+                if (requestId === requestIdRef.current) {
+                  setError(err instanceof Error ? err.message : String(err));
+                }
+              });
           }}
           className="mt-2 rounded border border-red-300 px-3 py-1 text-xs hover:bg-red-100 dark:border-red-800 dark:hover:bg-red-900/40"
         >
@@ -222,6 +269,12 @@ export function NewsList({ pathname }: NewsListProps) {
         aria-live="polite"
         className="rounded-lg border border-zinc-200 bg-white p-6 text-center text-sm text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
       >
+        {lastUpdated && (
+          <p className="mb-2 text-xs">
+            {t("news.lastUpdated", { time: timeFormatter.format(lastUpdated) })}
+          </p>
+        )}
+        {refreshError && <p role="alert" className="mb-2">{t("news.refreshError")}</p>}
         <p className="font-medium">
           {isHottest ? t("news.emptyHot") : hasActive ? t("news.emptyWithFilters") : t("news.empty")}
         </p>
@@ -249,6 +302,25 @@ export function NewsList({ pathname }: NewsListProps) {
 
   return (
     <div>
+      <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400" aria-live="polite">
+        {lastUpdated && <span>{t("news.lastUpdated", { time: timeFormatter.format(lastUpdated) })}</span>}
+        {refreshError && <span role="alert">{t("news.refreshError")}</span>}
+        {pendingItems.length > 0 && (
+          <button
+            type="button"
+            className="font-semibold text-indigo-600 underline dark:text-indigo-400"
+            onClick={() => {
+              setItems((previous) => {
+                const known = new Set((previous ?? []).map((item) => item.id));
+                return [...pendingItems.filter((item) => !known.has(item.id)), ...(previous ?? [])];
+              });
+              setPendingItems([]);
+            }}
+          >
+            {t("news.showNew", { count: pendingItems.length })}
+          </button>
+        )}
+      </div>
       <p
         aria-live="polite"
         className="mb-3 text-xs text-zinc-500 dark:text-zinc-400"

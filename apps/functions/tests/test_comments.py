@@ -4,9 +4,9 @@ from datetime import UTC, datetime, timedelta
 
 from function_app import (
     COMMENT_BODY_MAX_CHARS,
+    _clean_comment_text,
     _comment_secret_hash,
     _comment_validation_error,
-    _clean_comment_text,
     _hot_score,
 )
 

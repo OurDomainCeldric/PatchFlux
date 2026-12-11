@@ -1,9 +1,19 @@
 """Pagination cursor + query filter tests for the storage layer."""
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from threading import Lock
+from unittest.mock import MagicMock
 
+from azure.core import MatchConditions
+from azure.core.exceptions import ResourceExistsError, ResourceModifiedError
+from azure.data.tables import TableEntity
+
+from models.news_item import NewsItem
+from relevance import is_excluded_offer
 from storage.table_client import (
+    NewsStore,
     _row_key,
     decode_cursor,
     encode_cursor,
@@ -28,3 +38,160 @@ def test_row_key_is_monotonic_and_newer_first():
     # Newer item has SMALLER inverted timestamp, therefore smaller RowKey
     # (lexicographic / numeric equivalent since width is fixed).
     assert rk_newer < rk_older
+
+
+def test_offer_filter_is_source_specific():
+    assert is_excluded_offer("heise", "heise-Angebot: iX-Workshop: Windows")
+    assert is_excluded_offer("heise", "iX-Workshop: Windows")
+    assert not is_excluded_offer("heise", "Microsoft reports on a workshop")
+    assert not is_excluded_offer("other", "iX-Workshop: Windows")
+
+
+def test_query_page_skips_existing_offers_before_limiting(monkeypatch):
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def query_entities(self, **_kwargs):
+            return [
+                {"RowKey": "1", "SourceId": "heise", "Title": "heise-Angebot: Windows"},
+                {"RowKey": "2", "SourceId": "heise", "Title": "Windows security update"},
+            ]
+
+    monkeypatch.setattr(NewsStore, "_news_client", lambda _self: Client())
+    page = NewsStore(connection_string="unused").query_page(limit=1)
+    assert [item["RowKey"] for item in page.items] == ["2"]
+
+
+def test_upsert_many_batches_per_partition_and_deduplicates(monkeypatch):
+    client = MagicMock()
+    client.__enter__.return_value = client
+    monkeypatch.setattr(NewsStore, "_news_client", lambda _self: client)
+    items = [
+        NewsItem(
+            title=f"Feature {i}",
+            published_at=datetime(2026, 4 if i < 101 else 5, 1, tzinfo=UTC),
+            source_id="m365-roadmap",
+            source_name="Roadmap",
+            canonical_url=f"https://example.com/{i}",
+        )
+        for i in range(102)
+    ]
+    assert NewsStore("unused").upsert_many([*items, items[0]]) == 102
+    transactions = [call.args[0] for call in client.submit_transaction.call_args_list]
+    assert sorted(map(len, transactions)) == [1, 1, 100]
+    for transaction in transactions:
+        assert len({entity["PartitionKey"] for _, entity, _ in transaction}) == 1
+        assert len({entity["RowKey"] for _, entity, _ in transaction}) == len(transaction)
+
+
+def test_source_error_does_not_clear_conditional_validators(monkeypatch):
+    client = MagicMock()
+    client.__enter__.return_value = client
+    monkeypatch.setattr(NewsStore, "_health_client", lambda _self: client)
+    NewsStore("unused").record_source_health(source_id="heise", status="error")
+    entity = client.upsert_entity.call_args.args[0]
+    assert "ETag" not in entity
+    assert "LastModified" not in entity
+
+
+def test_source_lock_is_released_even_when_fetch_fails(monkeypatch):
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.create_entity.return_value = {"etag": "created"}
+    monkeypatch.setattr(NewsStore, "_health_client", lambda _self: client)
+    try:
+        with NewsStore("unused").source_lock("heise") as acquired:
+            assert acquired
+            raise RuntimeError("fetch failed")
+    except RuntimeError:
+        pass
+    client.delete_entity.assert_called_once_with(
+        partition_key="source-locks", row_key="heise", etag="created",
+        match_condition=MatchConditions.IfNotModified,
+    )
+
+
+def test_source_lock_refuses_active_lock_and_reclaims_expired_lock(monkeypatch):
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.create_entity.side_effect = ResourceExistsError()
+    previous = TableEntity()
+    previous["ExpiresAt"] = datetime.now(UTC) + timedelta(minutes=5)
+    previous.metadata["etag"] = "previous"
+    client.get_entity.return_value = previous
+    client.update_entity.return_value = {"etag": "new"}
+    monkeypatch.setattr(NewsStore, "_health_client", lambda _self: client)
+    store = NewsStore("unused")
+    with store.source_lock("heise") as acquired:
+        assert not acquired
+    client.update_entity.assert_not_called()
+    previous["ExpiresAt"] = datetime.now(UTC) - timedelta(minutes=1)
+    with store.source_lock("heise") as acquired:
+        assert acquired
+    assert client.update_entity.call_args.kwargs["etag"] == "previous"
+    assert client.update_entity.call_args.kwargs["match_condition"] == MatchConditions.IfNotModified
+    assert client.delete_entity.call_args.kwargs["etag"] == "new"
+
+
+def test_source_lock_lost_reclaim_race_does_not_fetch_or_release(monkeypatch):
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.create_entity.side_effect = ResourceExistsError()
+    previous = TableEntity()
+    previous["ExpiresAt"] = datetime.now(UTC) - timedelta(minutes=1)
+    previous.metadata["etag"] = "previous"
+    client.get_entity.return_value = previous
+    client.update_entity.side_effect = ResourceModifiedError()
+    monkeypatch.setattr(NewsStore, "_health_client", lambda _self: client)
+    with NewsStore("unused").source_lock("heise") as acquired:
+        assert not acquired
+    client.delete_entity.assert_not_called()
+
+
+def test_source_lock_excludes_parallel_attempts(monkeypatch):
+    class Client:
+        def __init__(self):
+            self.guard = Lock()
+            self.entity = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def create_entity(self, entity):
+            with self.guard:
+                if self.entity is not None:
+                    raise ResourceExistsError()
+                self.entity = TableEntity(entity)
+                self.entity.metadata["etag"] = "lock"
+                return {"etag": "lock"}
+
+        def get_entity(self, **_kwargs):
+            with self.guard:
+                return self.entity
+
+        def delete_entity(self, **kwargs):
+            with self.guard:
+                assert kwargs["etag"] == self.entity.metadata["etag"]
+                self.entity = None
+
+    client = Client()
+    monkeypatch.setattr(NewsStore, "_health_client", lambda _self: client)
+    store = NewsStore("unused")
+
+    def try_lock(_index):
+        with store.source_lock("heise") as acquired:
+            return acquired
+
+    with store.source_lock("heise") as acquired:
+        assert acquired
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            assert list(pool.map(try_lock, range(16))) == [False] * 16
+    with store.source_lock("heise") as acquired:
+        assert acquired

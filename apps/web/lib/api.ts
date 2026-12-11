@@ -41,6 +41,7 @@ export interface SourceHealth {
   lastAttemptAt: string | null;
   lastFetchAt: string | null;
   lastSuccessAt: string | null;
+  nextFetchAt?: string | null;
   lastStatus: string | null;
   lastError: string | null;
   itemsLastRun?: number;
@@ -96,6 +97,8 @@ export interface HealthResponse {
 
 export interface IngestResponse {
   written: Record<string, number>;
+  skipped_until?: Record<string, string>;
+  skipped_busy?: string[];
 }
 
 export interface VisitCountsResponse {
