@@ -39,6 +39,15 @@ import azure.functions as func
 
 from ai.budget import BudgetTracker
 from ai.gate import AIRelevanceGate, GateRunStats, build_gate
+from ai.story_groups import (
+    MAX_OUTPUT_TOKENS,
+    MONTHLY_CALL_LIMIT,
+    SYSTEM_PROMPT,
+    fingerprint,
+    parse_groups,
+    prepare_items,
+    preserve_group_ids,
+)
 from config import Settings, get_settings
 from priority import compute_priority
 from sources.azure_updates import AzureUpdatesAdapter
@@ -483,6 +492,78 @@ def ingest_timer_azure_updates(timer: func.TimerRequest) -> None:
     log.info("ingest_timer_azure_updates done: %s", result)
 
 
+def _run_story_grouping() -> None:
+    settings = get_settings()
+    if not settings.story_groups_enabled:
+        return
+    if not (settings.ai_endpoint and settings.ai_api_key and settings.ai_deployment):
+        raise ValueError("Story grouping is enabled but Azure OpenAI is not configured")
+    if settings.ai_model != "gpt-4o-mini":
+        raise ValueError("Story grouping budget requires the configured gpt-4o-mini model")
+
+    store = _store()
+    with store.source_lock("story-grouping") as acquired:
+        if not acquired:
+            log.info("Story grouping skipped: another run is active")
+            return
+        page = store.query_page(
+            limit=500, since=datetime.now(UTC) - timedelta(days=7), months_back=2,
+        )
+        items = prepare_items([
+            _serialize_entity(entity)
+            for entity in page.items
+            if int(entity.get("SourceTier") or 2) <= 2
+            and _is_enabled_source_id(str(entity.get("SourceId") or ""))
+        ])
+        digest = fingerprint(items)
+        previous = store.get_story_groups()
+        if previous and previous.get("Fingerprint") == digest:
+            return
+        if len(items) < 2:
+            store.save_story_groups(digest, [])
+            return
+        if not store.reserve_story_group_call(MONTHLY_CALL_LIMIT, datetime.now(UTC)):
+            log.warning("Story grouping monthly call limit reached")
+            return
+
+        from openai import AzureOpenAI
+
+        client = AzureOpenAI(
+            api_key=settings.ai_api_key,
+            azure_endpoint=settings.ai_endpoint,
+            api_version=settings.ai_api_version,
+            timeout=45.0,
+            max_retries=0,
+        )
+        response = client.chat.completions.create(
+            model=settings.ai_deployment,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": json.dumps(items, ensure_ascii=False)},
+            ],
+            max_tokens=MAX_OUTPUT_TOKENS,
+            temperature=0.0,
+            response_format={"type": "json_object"},
+        )
+        if not response.choices or response.choices[0].finish_reason != "stop":
+            raise ValueError("Story grouping response was incomplete")
+        content = response.choices[0].message.content
+        if not content:
+            raise ValueError("Story grouping response was empty")
+        groups = parse_groups(content, items)
+        if previous:
+            preserve_group_ids(groups, json.loads(previous["Groups"]))
+        store.save_story_groups(digest, groups)
+        log.info("Story grouping updated: %d groups for %d headlines", len(groups), len(items))
+
+
+@app.function_name(name="story_groups_timer")
+@app.schedule(schedule="0 9,24,39,54 * * * *", arg_name="timer", run_on_startup=False, use_monitor=True)
+def story_groups_timer(timer: func.TimerRequest) -> None:
+    log.info("story_groups_timer fired (past_due=%s)", timer.past_due)
+    _run_story_grouping()
+
+
 # ---- HTTP: admin ingest (FUNCTION-level key) --------------------------------
 
 
@@ -699,6 +780,16 @@ def _json_response(
         mimetype="application/json",
         headers=headers,
     )
+
+
+@app.function_name(name="api_story_groups")
+@app.route(route="story-groups", methods=["GET"])
+def api_story_groups(req: func.HttpRequest) -> func.HttpResponse:
+    entity = _store().get_story_groups()
+    updated = entity.get("UpdatedAt") if entity else None
+    fresh = isinstance(updated, datetime) and updated >= datetime.now(UTC) - timedelta(days=8)
+    groups = json.loads(entity["Groups"]) if entity and fresh else []
+    return _json_response({"groups": groups}, cache_seconds=30, stale_seconds=0)
 
 
 @app.function_name(name="api_news")

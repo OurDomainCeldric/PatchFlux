@@ -34,6 +34,10 @@ New headlines are offered without discarding already loaded pages. A compact
 standalone, full-window version of the homepage's scrolling top-news ticker is
 available at `/widget/de/` and `/widget/en/`.
 
+Related headlines can be displayed in expandable AI-labelled event groups.
+Counts include only articles already loaded and matching the active filters;
+loading further pages can add more articles. No articles are removed.
+
 ### Embed the news ticker
 
 Use the following HTML to embed the German ticker. Replace `/de/` with `/en/`
