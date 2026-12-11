@@ -72,7 +72,10 @@
     "contentLanguage": "Content language",
     "lastUpdated": "Last updated: {time}",
     "refreshError": "Refresh failed. We will retry.",
-    "showNew": "{count, plural, one {Show 1 new item} other {Show # new items}}"
+    "showNew": "{count, plural, one {Show 1 new item} other {Show # new items}}",
+    "groupCount": "{count, plural, one {# loaded article} other {# loaded articles}}",
+    "groupLabel": "AI topic",
+    "groupError": "Topic groups could not be refreshed."
   },
   "widget": {
     "title": "News ticker",

@@ -77,6 +77,7 @@ feeds.
 - `/api/sources`
 - `/api/products`
 - `/api/topics`
+- `/api/story-groups`
 - `/api/hot`
 - `/api/health`
 - `/api/feed.xml`
@@ -140,6 +141,8 @@ Current frontend responsibilities:
 - render a `hot` ticker
 - refresh the news list and hot ticker every 30 seconds while visible; preserve
   loaded pages and offer newly found headlines without moving the reader
+- group loaded, filtered articles about the same event in expandable AI-labelled
+  topics; counts refer only to loaded articles and update as more pages load
 - provide standalone and embeddable versions of the homepage's scrolling
   top-news ticker at `/widget/de/` and `/widget/en/`
 - expose footer links, legal pages, and feed links
@@ -170,6 +173,25 @@ publisher's own feed update interval and the ingestion schedule. Refresh errors
 retain previously displayed content and are retried with bounded backoff.
 Only the two widget documents allow framing by other sites; the main website
 retains its anti-framing headers. Widget links open in a separate tab.
+
+### Event grouping
+
+When `STORY_GROUPS_ENABLED=true`, a separate 15-minute timer submits at most
+80 recent headlines, source names, dates, and internal IDs to the configured
+`gpt-4o-mini` deployment. No article text or URLs are sent. It stores only
+short German/English topic labels and article IDs, never a summary. Ambiguous
+headlines stay ungrouped; malformed model responses leave the previous result
+intact. Results expire after eight days. The browser only groups articles it
+already loaded after applying the selected filters, and never removes them;
+additional matching articles appear as further pages are loaded.
+
+Each attempt is atomically pre-reserved in Table Storage, including failures,
+and capped at 400 calls per calendar month. The input is capped at 8,000 UTF-8
+bytes and the output at 1,600 tokens; the reserved estimate is $0.005 per call,
+or $2 for 400 attempts at the documented model pricing. This is separate from
+the existing relevance-gate budget, and **is not a subscription spending cap**.
+Azure budgets alert rather than stop spending; monitor actual costs and model
+pricing. A storage error prevents new grouping calls.
 
 Clearly labelled Heise promotional offers are excluded both on ingest and when
 reading existing `NewsItems`; the stored rows are not deleted. Other sources and

@@ -517,6 +517,57 @@ class NewsStore:
         with self._health_client() as client:
             yield from client.query_entities("PartitionKey eq 'sources'")
 
+    def get_story_groups(self) -> dict | None:
+        with self._health_client() as client:
+            try:
+                return client.get_entity(partition_key="story-groups", row_key="current")
+            except ResourceNotFoundError:
+                return None
+
+    def save_story_groups(self, fingerprint: str, groups: list[dict]) -> None:
+        with self._health_client() as client:
+            client.upsert_entity({
+                "PartitionKey": "story-groups",
+                "RowKey": "current",
+                "Fingerprint": fingerprint,
+                "Groups": json.dumps(groups, ensure_ascii=False),
+                "UpdatedAt": datetime.now(UTC),
+            }, mode=UpdateMode.REPLACE)
+
+    def reserve_story_group_call(self, limit: int, now: datetime) -> bool:
+        """Pre-charge an attempt atomically, including failed or timed-out calls."""
+        if limit <= 0:
+            return False
+        key = now.astimezone(UTC).strftime("%Y-%m")
+        with self._health_client() as client:
+            for _ in range(5):
+                try:
+                    entity = client.get_entity(partition_key="story-group-budget", row_key=key)
+                except ResourceNotFoundError:
+                    try:
+                        client.create_entity({
+                            "PartitionKey": "story-group-budget", "RowKey": key, "Calls": 1,
+                        })
+                        return True
+                    except ResourceExistsError:
+                        continue
+                count = int(entity["Calls"])
+                if count >= limit:
+                    return False
+                etag = entity.metadata.get("etag")
+                if not etag:
+                    raise ValueError("Missing story grouping budget ETag")
+                entity["Calls"] = count + 1
+                try:
+                    client.update_entity(
+                        entity, mode=UpdateMode.REPLACE, etag=etag,
+                        match_condition=MatchConditions.IfNotModified,
+                    )
+                    return True
+                except (ResourceModifiedError, ResourceNotFoundError):
+                    continue
+        raise RuntimeError("Could not reserve story grouping budget after concurrent updates")
+
     # ---- VisitCounters --------------------------------------------------
 
     def _counter_key(self, day_key: str | None = None) -> str:

@@ -6,8 +6,10 @@ import { useLocale, useTranslations } from "next-intl";
 import {
   fetchCommentCounts,
   fetchNews,
+  fetchStoryGroups,
   fetchVotes,
   type NewsItem,
+  type StoryGroup,
   type VoteState,
 } from "@/lib/api";
 import { CommentsPanel } from "@/components/CommentsPanel";
@@ -22,23 +24,12 @@ import {
 } from "@/components/FilterBar";
 import { NewsListSkeleton } from "@/components/Skeleton";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
+import { groupByDate } from "@/lib/storyGroups";
 
 const PAGE_SIZE = 50;
 
 interface NewsListProps {
   pathname: string;
-}
-
-function groupByDate(items: NewsItem[], formatter: Intl.DateTimeFormat) {
-  const groups = new Map<string, NewsItem[]>();
-  for (const item of items) {
-    const d = new Date(item.publishedAt);
-    const key = formatter.format(d);
-    const bucket = groups.get(key);
-    if (bucket) bucket.push(item);
-    else groups.set(key, [item]);
-  }
-  return Array.from(groups.entries());
 }
 
 export function NewsList({ pathname }: NewsListProps) {
@@ -63,6 +54,8 @@ export function NewsList({ pathname }: NewsListProps) {
   const [pendingItems, setPendingItems] = useState<NewsItem[]>([]);
   const [refreshError, setRefreshError] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [storyGroups, setStoryGroups] = useState<StoryGroup[]>([]);
+  const [storyGroupError, setStoryGroupError] = useState(false);
   const requestIdRef = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -93,6 +86,18 @@ export function NewsList({ pathname }: NewsListProps) {
   useEffect(() => {
     setIdentity(readBrowserIdentity());
   }, []);
+
+  const refreshStoryGroups = useCallback(async () => {
+    try {
+      const response = await fetchStoryGroups();
+      setStoryGroups(response.groups);
+      setStoryGroupError(false);
+    } catch (error) {
+      setStoryGroupError(true);
+      throw error;
+    }
+  }, []);
+  useAutoRefresh(refreshStoryGroups, true, true);
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
@@ -221,6 +226,10 @@ export function NewsList({ pathname }: NewsListProps) {
     () => new Intl.DateTimeFormat(locale, { timeStyle: "short" }),
     [locale],
   );
+  const dateTimeFormatter = useMemo(
+    () => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }),
+    [locale],
+  );
 
   if (error) {
     return (
@@ -298,13 +307,14 @@ export function NewsList({ pathname }: NewsListProps) {
     );
   }
 
-  const grouped = groupByDate(items, dateHeaderFormatter);
+  const grouped = groupByDate(items, dateHeaderFormatter, storyGroups, isHottest ? t("tabs.hot") : undefined);
 
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400" aria-live="polite">
         {lastUpdated && <span>{t("news.lastUpdated", { time: timeFormatter.format(lastUpdated) })}</span>}
         {refreshError && <span role="alert">{t("news.refreshError")}</span>}
+        {storyGroupError && <span role="alert">{t("news.groupError")}</span>}
         {pendingItems.length > 0 && (
           <button
             type="button"
@@ -327,13 +337,14 @@ export function NewsList({ pathname }: NewsListProps) {
       >
         {t("news.resultCount", { count: items.length })}
       </p>
-      {(isHottest ? [[t("tabs.hot"), items] as [string, NewsItem[]]] : grouped).map(([dateLabel, bucket]) => (
+      {grouped.map(([dateLabel, bucket]) => (
         <section key={dateLabel} className="mb-6">
           <h2 className="sticky top-16 z-10 -mx-4 mb-3 bg-[#f8fafc]/90 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 backdrop-blur-md dark:bg-[#09090b]/90 dark:text-slate-400">
             {dateLabel}
           </h2>
           <ul className="space-y-4">
-            {bucket.map((item) => {
+            {bucket.map((row) => {
+              const cards = row.items.map((item) => {
               const hot = item.priority >= 2;
               const notable = item.priority === 1;
               return (
@@ -380,7 +391,7 @@ export function NewsList({ pathname }: NewsListProps) {
                 <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span>
                     {t("news.publishedAt", {
-                      date: timeFormatter.format(new Date(item.publishedAt)),
+                      date: (row.story ? dateTimeFormatter : timeFormatter).format(new Date(item.publishedAt)),
                     })}
                     {item.author ? ` · ${item.author}` : ""}
                   </span>
@@ -446,6 +457,23 @@ export function NewsList({ pathname }: NewsListProps) {
                 />
               </li>
               );
+              });
+              return row.story ? (
+                <li key={row.key}>
+                  <details className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+                    <summary className="cursor-pointer font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="mr-2 text-xs font-normal text-indigo-600 dark:text-indigo-300">
+                        {t("news.groupLabel")}
+                      </span>
+                      {locale === "de" ? row.story.titleDe : row.story.titleEn}
+                      <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">
+                        {t("news.groupCount", { count: row.items.length })}
+                      </span>
+                    </summary>
+                    <ul className="mt-4 space-y-4">{cards}</ul>
+                  </details>
+                </li>
+              ) : cards[0];
             })}
           </ul>
         </section>

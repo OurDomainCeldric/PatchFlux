@@ -27,6 +27,13 @@ export interface HotResponse {
   count: number;
 }
 
+export interface StoryGroup {
+  id: string;
+  titleDe: string;
+  titleEn: string;
+  itemIds: string[];
+}
+
 export interface SourceHealth {
   sourceId: string;
   sourceName?: string;
@@ -222,6 +229,10 @@ function buildNewsQuery(params: NewsFilters): URLSearchParams {
 
 export function fetchNews(params: NewsFilters = {}): Promise<NewsResponse> {
   return request<NewsResponse>("/news", buildNewsQuery(params));
+}
+
+export function fetchStoryGroups(): Promise<{ groups: StoryGroup[] }> {
+  return request("/story-groups", new URLSearchParams());
 }
 
 export function fetchHot(

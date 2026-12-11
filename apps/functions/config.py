@@ -34,6 +34,7 @@ class Settings:
     # whole monthly budget in a single iteration.
     ai_max_calls_per_run: int
     ai_max_output_tokens: int
+    story_groups_enabled: bool
 
 
 def _env_flag(name: str, default: bool = False) -> bool:
@@ -95,4 +96,5 @@ def get_settings() -> Settings:
         ai_max_monthly_usd=_env_float("AI_MAX_MONTHLY_USD", 5.0),
         ai_max_calls_per_run=_env_int("AI_MAX_CALLS_PER_RUN", 100),
         ai_max_output_tokens=_env_int("AI_MAX_OUTPUT_TOKENS", 150),
+        story_groups_enabled=_env_flag("STORY_GROUPS_ENABLED", default=False),
     )

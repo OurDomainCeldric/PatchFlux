@@ -72,7 +72,10 @@
     "contentLanguage": "Sprache des Artikels",
     "lastUpdated": "Zuletzt aktualisiert: {time}",
     "refreshError": "Aktualisierung fehlgeschlagen. Wir versuchen es erneut.",
-    "showNew": "{count, plural, one {1 neue Meldung anzeigen} other {# neue Meldungen anzeigen}}"
+    "showNew": "{count, plural, one {1 neue Meldung anzeigen} other {# neue Meldungen anzeigen}}",
+    "groupCount": "{count, plural, one {# geladener Artikel} other {# geladene Artikel}}",
+    "groupLabel": "KI-Thema",
+    "groupError": "Themengruppen konnten nicht aktualisiert werden."
   },
   "widget": {
     "title": "Newsticker",
