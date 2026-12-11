@@ -140,7 +140,7 @@ Current frontend responsibilities:
 - render a `hot` ticker
 - refresh the news list and hot ticker every 30 seconds while visible; preserve
   loaded pages and offer newly found headlines without moving the reader
-- provide compact standalone tickers at `/widget/de/` and `/widget/en/`
+- provide compact standalone and embeddable tickers at `/widget/de/` and `/widget/en/`
 - expose footer links, legal pages, and feed links
 
 Important frontend entry points:
@@ -167,7 +167,8 @@ The news and hot endpoints use a 10-second browser/shared-cache lifetime and no
 stale-while-revalidate window. Source freshness additionally depends on the
 publisher's own feed update interval and the ingestion schedule. Refresh errors
 retain previously displayed content and are retried with bounded backoff.
-Widget routes inherit the existing anti-framing headers and are not embeddable.
+Only the two widget documents allow framing by other sites; the main website
+retains its anti-framing headers. Widget links open in a separate tab.
 
 Clearly labelled Heise promotional offers are excluded both on ingest and when
 reading existing `NewsItems`; the stored rows are not deleted. Other sources and

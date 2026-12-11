@@ -5,6 +5,20 @@
       "route": "/",
       "redirect": "/de/",
       "statusCode": 302
+    },
+    {
+      "route": "/widget/de/index.html",
+      "headers": {
+        "X-Frame-Options": "",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://func-omlorsnews-prod.azurewebsites.net; frame-ancestors *; base-uri 'self'; form-action 'self'; object-src 'none'"
+      }
+    },
+    {
+      "route": "/widget/en/index.html",
+      "headers": {
+        "X-Frame-Options": "",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://func-omlorsnews-prod.azurewebsites.net; frame-ancestors *; base-uri 'self'; form-action 'self'; object-src 'none'"
+      }
     }
   ],
   "navigationFallback": {

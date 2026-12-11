@@ -60,7 +60,7 @@ export function NewsWidget() {
       )}
       <footer className="mt-3 space-y-1 border-t border-slate-200 pt-2 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
         {lastUpdated && <p>{t("news.lastUpdated", { time: timeFormatter.format(lastUpdated) })}</p>}
-        <Link href={`/${locale}`} className="underline">{t("widget.openSite")}</Link>
+        <Link href={`/${locale}`} target="_blank" rel="noopener nofollow" className="underline">{t("widget.openSite")}</Link>
       </footer>
     </main>
   );
