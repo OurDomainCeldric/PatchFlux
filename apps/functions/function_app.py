@@ -509,7 +509,8 @@ def _run_story_grouping() -> None:
             log.info("Story grouping skipped: another run is active")
             return
         page = store.query_page(
-            limit=500, since=datetime.now(UTC) - timedelta(days=7), months_back=2,
+            limit=500, exclude_source_id="m365-roadmap",
+            since=datetime.now(UTC) - timedelta(days=7), months_back=2,
         )
         items = prepare_items([
             _serialize_entity(entity)
@@ -831,6 +832,7 @@ def api_story_groups(req: func.HttpRequest) -> func.HttpResponse:
 def api_news(req: func.HttpRequest) -> func.HttpResponse:
     limit = _parse_int(req.params.get("limit"), default=50, minimum=1, maximum=200)
     source_id = req.params.get("source") or None
+    exclude_source_id = req.params.get("exclude_source") or None
     product = req.params.get("product") or None
     language = req.params.get("lang") or None
     if language not in (None, "de", "en"):
@@ -877,6 +879,7 @@ def api_news(req: func.HttpRequest) -> func.HttpResponse:
     page = store.query_page(
         limit=raw_limit,
         source_id=source_id,
+        exclude_source_id=exclude_source_id,
         product=product,
         language=language,
         since=since,

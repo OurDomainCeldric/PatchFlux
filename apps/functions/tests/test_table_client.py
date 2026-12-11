@@ -67,6 +67,36 @@ def test_query_page_skips_existing_offers_before_limiting(monkeypatch):
     assert [item["RowKey"] for item in page.items] == ["2"]
 
 
+def test_query_page_excludes_source_before_limit_and_across_pages(monkeypatch):
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def query_entities(self, **kwargs):
+            start = (kwargs.get("parameters") or {}).get("rk", "")
+            return [
+                entity for entity in [
+                    {"RowKey": "1", "SourceId": "m365-roadmap"},
+                    {"RowKey": "2", "SourceId": "heise"},
+                    {"RowKey": "3", "SourceId": "m365-roadmap"},
+                    {"RowKey": "4", "SourceId": "msrc"},
+                ] if entity["RowKey"] > start
+            ]
+
+    monkeypatch.setattr(NewsStore, "_news_client", lambda _self: Client())
+    store = NewsStore("unused")
+    first = store.query_page(limit=1, exclude_source_id="m365-roadmap", months_back=1)
+    second = store.query_page(
+        limit=1, exclude_source_id="m365-roadmap", months_back=1, cursor=first.next_cursor,
+    )
+    assert [item["RowKey"] for item in first.items] == ["2"]
+    assert [item["RowKey"] for item in second.items] == ["4"]
+    assert store.query_page(limit=1, months_back=1).items[0]["SourceId"] == "m365-roadmap"
+
+
 def test_aggregate_counts_skip_old_offers_and_use_news_topics(monkeypatch):
     class Client:
         def __enter__(self):

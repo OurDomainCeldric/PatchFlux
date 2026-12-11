@@ -167,7 +167,7 @@ export function FilterBar({ pathname }: FilterBarProps) {
   const filteredSources = useMemo(() => {
     return sources.filter((s) => {
       const isReddit = s.sourceId.startsWith("reddit-");
-      return isCommunity ? isReddit : !isReddit;
+      return isCommunity ? isReddit : !isReddit && s.sourceId !== "m365-roadmap";
     });
   }, [sources, isCommunity]);
 

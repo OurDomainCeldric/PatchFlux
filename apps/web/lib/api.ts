@@ -167,6 +167,7 @@ export interface CreateCommentInput {
 
 export interface NewsFilters {
   source?: string;
+  excludeSource?: string;
   product?: string;
   lang?: "de" | "en";
   since?: string;
@@ -208,6 +209,7 @@ async function request<T>(
 function buildNewsQuery(params: NewsFilters): URLSearchParams {
   const search = new URLSearchParams();
   if (params.source) search.set("source", params.source);
+  if (params.excludeSource) search.set("exclude_source", params.excludeSource);
   if (params.product) search.set("product", params.product);
   if (params.lang) search.set("lang", params.lang);
   if (params.since) search.set("since", params.since);

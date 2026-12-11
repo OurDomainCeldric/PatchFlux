@@ -235,6 +235,7 @@ class NewsStore:
         *,
         limit: int = 50,
         source_id: str | None = None,
+        exclude_source_id: str | None = None,
         product: str | None = None,
         language: str | None = None,
         since: datetime | None = None,
@@ -249,6 +250,7 @@ class NewsStore:
         results come out newest-first globally. Supports:
 
         * ``source_id``  – exact match on SourceId (OData filter).
+        * ``exclude_source_id`` – omit a source before applying the page limit.
         * ``product``    – case-insensitive substring match on Products CSV.
         * ``language``   – exact match on Language.
         * ``since``      – include only items with PublishedAt >= since.
@@ -301,6 +303,8 @@ class NewsStore:
                     continue
 
                 for ent in entities:
+                    if exclude_source_id and ent.get("SourceId") == exclude_source_id:
+                        continue
                     if is_excluded_offer(str(ent.get("SourceId") or ""), str(ent.get("Title") or "")):
                         continue
                     if product and product.lower() not in (ent.get("Products") or "").lower():
