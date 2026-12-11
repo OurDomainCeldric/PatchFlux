@@ -100,6 +100,10 @@ Common rules:
 - malformed entries should be skipped, not crash the whole ingest run
 
 Most RSS/Atom adapters reuse helpers from [apps/functions/sources/_rss.py](/F:/GitRepos/PatchFlux/apps/functions/sources/_rss.py:1).
+The .NET Blog, PowerShell Team, Petri IT Knowledgebase and SecurityWeek feeds
+run on the 15-minute cadence. Petri and SecurityWeek use the shared
+Microsoft-title relevance filter. Petri uses `If-Modified-Since` when
+available because its feed returns 200 for unchanged ETag requests.
 
 ## Storage Model
 
