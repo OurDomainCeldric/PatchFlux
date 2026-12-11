@@ -140,7 +140,8 @@ Current frontend responsibilities:
 - render a `hot` ticker
 - refresh the news list and hot ticker every 30 seconds while visible; preserve
   loaded pages and offer newly found headlines without moving the reader
-- provide compact standalone and embeddable tickers at `/widget/de/` and `/widget/en/`
+- provide standalone and embeddable versions of the homepage's scrolling
+  top-news ticker at `/widget/de/` and `/widget/en/`
 - expose footer links, legal pages, and feed links
 
 Important frontend entry points:

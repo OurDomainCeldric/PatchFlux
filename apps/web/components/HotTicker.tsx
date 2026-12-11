@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { useSearchParams } from "next/navigation";
 import { fetchHot, type NewsItem } from "@/lib/api";
 import { HotTickerSkeleton } from "@/components/Skeleton";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
@@ -15,14 +14,12 @@ import { useAutoRefresh } from "@/lib/useAutoRefresh";
  * - Respects ``prefers-reduced-motion``: falls back to a static grid.
  * - Renders nothing when there are no hot items (to avoid empty noise).
  */
-export function HotTicker() {
+export function HotTicker({ standalone = false }: { standalone?: boolean }) {
   const t = useTranslations();
   const locale = useLocale();
   const [items, setItems] = useState<NewsItem[] | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [refreshError, setRefreshError] = useState(false);
-  const searchParams = useSearchParams();
-  const isCommunity = searchParams?.get("tab") === "community";
 
   const refresh = useCallback(async () => {
     try {
@@ -49,7 +46,9 @@ export function HotTicker() {
     return <p role="alert" className="mb-4 text-xs text-red-700">{t("news.refreshError")}</p>;
   }
   if (!items) return <HotTickerSkeleton />;
-  if (items.length === 0) return null;
+  if (items.length === 0) {
+    return standalone ? <p className="text-sm">{t("widget.empty")}</p> : null;
+  }
 
   const dateFmt = new Intl.DateTimeFormat(locale, { dateStyle: "short" });
   // Duplicate the list so the CSS scroll appears seamless.
@@ -58,11 +57,11 @@ export function HotTicker() {
   return (
     <section
       aria-label={t("news.hotTicker")}
-      className="mb-4 sm:mb-6 overflow-hidden rounded-lg border border-red-300 bg-gradient-to-r from-red-50 to-red-100/40 dark:border-red-900/60 dark:from-red-950/40 dark:to-red-900/10"
+      className={`${standalone ? "w-full" : "mb-4 sm:mb-6"} overflow-hidden rounded-lg border border-red-300 bg-gradient-to-r from-red-50 to-red-100/40 dark:border-red-900/60 dark:from-red-950/40 dark:to-red-900/10`}
     >
       {refreshError && <p role="alert" className="px-3 py-1 text-xs">{t("news.refreshError")}</p>}
       <div className="flex items-stretch">
-        <div className="flex shrink-0 items-center gap-2 border-r border-red-300/70 bg-red-600 px-3 py-2 text-xs font-bold uppercase tracking-wide text-white dark:border-red-900/70">
+        <div className={`flex shrink-0 items-center gap-2 border-r border-red-300/70 bg-red-600 px-3 py-2 text-xs font-bold uppercase tracking-wide text-white dark:border-red-900/70 ${standalone ? "sm:px-5 sm:text-base" : ""}`}>
           <span aria-hidden>🔥</span>
           <span>{t("news.hotToday")}</span>
         </div>
@@ -70,8 +69,8 @@ export function HotTicker() {
           <ul
             className={
               reduceMotion
-                ? "flex flex-wrap gap-x-6 gap-y-1 px-3 py-2 text-sm"
-                : "flex w-max animate-hot-ticker gap-8 whitespace-nowrap px-3 py-2 text-sm group-hover:[animation-play-state:paused] group-focus-within:[animation-play-state:paused]"
+                ? `flex flex-wrap gap-x-6 gap-y-1 px-3 py-2 text-sm ${standalone ? "sm:px-5 sm:py-5 sm:text-xl" : ""}`
+                : `flex w-max animate-hot-ticker gap-8 whitespace-nowrap px-3 py-2 text-sm group-hover:[animation-play-state:paused] group-focus-within:[animation-play-state:paused] ${standalone ? "sm:px-5 sm:py-5 sm:text-xl" : ""}`
             }
           >
             {stream.map((item, idx) => (
