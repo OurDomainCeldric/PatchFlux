@@ -31,7 +31,8 @@ Next.js Frontend on Azure Static Web Apps
 
 The website refreshes its news and hot ticker every 30 seconds while visible.
 New headlines are offered without discarding already loaded pages. A compact
-standalone ticker is available at `/widget/de/` and `/widget/en/`.
+standalone, full-window version of the homepage's scrolling top-news ticker is
+available at `/widget/de/` and `/widget/en/`.
 
 ### Embed the news ticker
 
@@ -43,12 +44,14 @@ for English, and adjust the dimensions to fit your page:
   src="https://patchflux.de/widget/de/"
   title="PatchFlux Newsticker"
   loading="lazy"
-  style="width: 100%; height: 600px; border: 0"
+  style="width: 100%; height: 160px; border: 0"
 ></iframe>
 ```
 
-The ticker refreshes every 30 seconds while its page is visible. Article links
-and the link to the full site open in a new tab. If your site uses a Content
+The ticker refreshes every 30 seconds while its page is visible, pauses when
+hovered or focused, and respects reduced-motion preferences. Article links
+and the link to the full site open in a new tab. Increase the height if needed,
+especially for visitors who prefer reduced motion. If your site uses a Content
 Security Policy, its `frame-src` must permit `https://patchflux.de`.
 Visitors' browsers connect to PatchFlux when loading and refreshing the widget.
 
