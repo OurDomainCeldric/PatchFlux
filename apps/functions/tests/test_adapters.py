@@ -3,6 +3,16 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
+import function_app
+from sources import _rss
+from sources.additional_feeds import (
+    DotNetBlogAdapter,
+    PetriAdapter,
+    PowerShellBlogAdapter,
+    SecurityWeekAdapter,
+)
 from sources.azure_updates import AzureUpdatesAdapter
 from sources.bleeping_computer import BleepingComputerAdapter
 from sources.borns_it import BornsITAdapter
@@ -32,6 +42,10 @@ ALL_ADAPTERS = [
     CISAKEVAdapter,
     BleepingComputerAdapter,
     KrebsAdapter,
+    DotNetBlogAdapter,
+    PowerShellBlogAdapter,
+    PetriAdapter,
+    SecurityWeekAdapter,
     HeiseAdapter,
     BornsITAdapter,
     RedditSysadminAdapter,
@@ -85,6 +99,8 @@ def test_general_news_adapters_declare_microsoft_keyword_filter():
         BleepingComputerAdapter,
         KrebsAdapter,
         CISAAdvisoriesAdapter,
+        PetriAdapter,
+        SecurityWeekAdapter,
     ]
     for cls in general_news:
         kws = getattr(cls, "title_keywords", None)
@@ -95,3 +111,48 @@ def test_general_news_adapters_declare_microsoft_keyword_filter():
         assert set(MICROSOFT_TITLE_KEYWORDS).issubset(set(kws)), (
             f"{cls.__name__}: title_keywords missing shared Microsoft terms"
         )
+
+
+@pytest.mark.parametrize(
+    ("adapter_cls", "expected_titles", "tier"),
+    [
+        (DotNetBlogAdapter, ["Windows update", "Linux update"], 1),
+        (PowerShellBlogAdapter, ["Windows update", "Linux update"], 1),
+        (PetriAdapter, ["Windows update"], 2),
+        (SecurityWeekAdapter, ["Windows update"], 2),
+    ],
+)
+def test_new_feeds_filter_metadata_and_are_scheduled(monkeypatch, adapter_cls, expected_titles, tier):
+    body = b"""<rss version="2.0"><channel>
+      <item><title>Windows update</title><link>https://example.com/windows</link>
+        <pubDate>Fri, 11 Dec 2026 10:00:00 GMT</pubDate>
+        <description>Must not be stored</description></item>
+      <item><title>Linux update</title><link>https://example.com/linux</link>
+        <pubDate>Fri, 11 Dec 2026 09:00:00 GMT</pubDate></item>
+    </channel></rss>"""
+    monkeypatch.setattr(_rss, "fetch_feed", lambda *_args, **_kwargs: (200, '"tag"', "date", body, None))
+    adapter = adapter_cls()
+    result = adapter.fetch(user_agent="PatchFlux test")
+    assert [item.title for item in result.items] == expected_titles
+    assert all(item.source_tier == tier and "Must not be stored" not in item.model_dump_json()
+               for item in result.items)
+    assert adapter.source_id in function_app.MID_FREQ_SOURCES
+    assert adapter.source_id in {configured.source_id for configured in function_app._all_adapters()}
+
+
+def test_petri_conditional_get_prefers_last_modified(monkeypatch):
+    calls = []
+
+    def fetch(_url, **kwargs):
+        calls.append(kwargs)
+        return (304, None, None, b"", None)
+
+    monkeypatch.setattr(_rss, "fetch_feed", fetch)
+    adapter = PetriAdapter()
+    result = adapter.fetch(user_agent="PatchFlux test", etag='"tag"', last_modified="date")
+    assert result.status == "not_modified"
+    assert calls[-1]["etag"] is None
+    assert calls[-1]["last_modified"] == "date"
+    assert calls[-1]["user_agent"] == "PatchFlux test"
+    adapter.fetch(user_agent="PatchFlux test", etag='"tag"')
+    assert calls[-1]["etag"] == '"tag"'

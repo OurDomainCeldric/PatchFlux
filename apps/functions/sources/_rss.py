@@ -192,6 +192,7 @@ def parse_feed_to_items(
     source_name: str,
     default_language: str = "en",
     title_keywords: tuple[str, ...] | None = None,
+    source_tier: int = 2,
 ) -> list[NewsItem]:
     """Parse a feed body into NewsItems. Skips entries without URL/title/date.
 
@@ -232,6 +233,7 @@ def parse_feed_to_items(
                 published_at=published,
                 source_id=source_id,
                 source_name=source_name,
+                source_tier=source_tier,
                 author=author,
                 canonical_url=link,
                 products=extract_products(title),
@@ -262,6 +264,7 @@ def fetch_and_parse(
     default_language: str = "en",
     title_keywords: tuple[str, ...] | None = None,
     fallback_urls: tuple[str, ...] = (),
+    source_tier: int = 2,
 ) -> SourceFetchResult:
     try:
         status, new_etag, new_last_modified, body, retry_after = fetch_feed(
@@ -309,6 +312,7 @@ def fetch_and_parse(
         source_name=source_name,
         default_language=default_language,
         title_keywords=title_keywords,
+        source_tier=source_tier,
     )
     return SourceFetchResult(
         source_id=source_id,

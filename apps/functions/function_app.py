@@ -52,6 +52,12 @@ from ai.story_groups import (
 )
 from config import Settings, get_settings
 from priority import compute_priority
+from sources.additional_feeds import (
+    DotNetBlogAdapter,
+    PetriAdapter,
+    PowerShellBlogAdapter,
+    SecurityWeekAdapter,
+)
 from sources.azure_updates import AzureUpdatesAdapter
 from sources.base import SourceAdapter, SourceFetchResult
 from sources.bleeping_computer import BleepingComputerAdapter
@@ -99,6 +105,10 @@ MID_FREQ_SOURCES = {
     "cisa-advisories",
     "bleeping-computer",
     "krebs",
+    "dotnet-blog",
+    "powershell-blog",
+    "petri",
+    "securityweek",
     "reddit-sysadmin",
     "reddit-microsoft",
 }
@@ -192,6 +202,10 @@ def _configured_adapters() -> list[SourceAdapter]:
         CISAKEVAdapter(),
         BleepingComputerAdapter(),
         KrebsAdapter(),
+        DotNetBlogAdapter(),
+        PowerShellBlogAdapter(),
+        PetriAdapter(),
+        SecurityWeekAdapter(),
         HeiseAdapter(),
         BornsITAdapter(),
         RedditSysadminAdapter(),
