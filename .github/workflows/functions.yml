@@ -72,3 +72,18 @@ jobs:
           publish-profile: ${{ secrets.AZURE_FUNCTIONAPP_PUBLISH_PROFILE }}
           scm-do-build-during-deployment: false
           enable-oryx-build: false
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Synchronize Function triggers
+        env:
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_FUNCTIONAPP_NAME: ${{ secrets.AZURE_FUNCTIONAPP_NAME }}
+        run: |
+          set -euo pipefail
+          az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+          app_id=$(az functionapp show --resource-group RG-NewsBot --name "$AZURE_FUNCTIONAPP_NAME" --query id -o tsv)
+          az rest --method post --url "https://management.azure.com${app_id}/syncfunctiontriggers?api-version=2022-03-01" --output none

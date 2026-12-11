@@ -56,6 +56,9 @@ The main entry point is [apps/functions/function_app.py](/F:/GitRepos/PatchFlux/
 - `ingest_timer_azure_updates`: every 6 hours at minute `08` UTC for `azure-updates`, independently of the roadmap run
 - `ingest_http`: manual ingest trigger protected by Function auth
 
+The Functions deployment workflow explicitly synchronizes Azure trigger metadata
+after deployment so schedule changes and new timer functions are registered.
+
 Failed fetches are backed off per source in `SourceHealth`; HTTP 429 starts with
 at least one hour, other errors with five minutes, and subsequent errors increase
 the delay up to six hours. A longer valid `Retry-After` takes precedence. Manual
