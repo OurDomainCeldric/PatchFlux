@@ -43,10 +43,12 @@ from ai.story_groups import (
     MAX_OUTPUT_TOKENS,
     MONTHLY_CALL_LIMIT,
     SYSTEM_PROMPT,
+    VERIFY_PROMPT,
     fingerprint,
     parse_groups,
     prepare_items,
     preserve_group_ids,
+    verified_group_ids,
 )
 from config import Settings, get_settings
 from priority import compute_priority
@@ -553,6 +555,36 @@ def _run_story_grouping() -> None:
         if not content:
             raise ValueError("Story grouping response was empty")
         groups = parse_groups(content, prompt_items, item_ids)
+        if groups:
+            if not store.reserve_story_group_call(MONTHLY_CALL_LIMIT, datetime.now(UTC)):
+                log.warning("Story grouping verification skipped: monthly call limit reached")
+                return
+            titles = {item["id"]: item["title"] for item in items}
+            candidates = [
+                {"id": f"g{index:02d}", "titles": [titles[item_id] for item_id in group["itemIds"]]}
+                for index, group in enumerate(groups)
+            ]
+            verification = client.chat.completions.create(
+                model=settings.ai_deployment,
+                messages=[
+                    {"role": "system", "content": VERIFY_PROMPT},
+                    {"role": "user", "content": json.dumps(candidates, ensure_ascii=False)},
+                ],
+                max_tokens=MAX_OUTPUT_TOKENS,
+                temperature=0.0,
+                response_format={"type": "json_object"},
+            )
+            if not verification.choices or verification.choices[0].finish_reason != "stop":
+                raise ValueError("Story group verification response was incomplete")
+            verified_content = verification.choices[0].message.content
+            if not verified_content:
+                raise ValueError("Story group verification response was empty")
+            accepted = verified_group_ids(verified_content, {candidate["id"] for candidate in candidates})
+            rejected = len(groups) - len(accepted)
+            if rejected:
+                log.warning("Story group verification rejected %d candidate groups", rejected)
+            groups = [group for group, candidate in zip(groups, candidates, strict=True)
+                      if candidate["id"] in accepted]
         if previous:
             preserve_group_ids(groups, json.loads(previous["Groups"]))
         store.save_story_groups(digest, groups)

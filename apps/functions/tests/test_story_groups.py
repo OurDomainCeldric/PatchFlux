@@ -20,6 +20,7 @@ from ai.story_groups import (
     parse_groups,
     prepare_items,
     preserve_group_ids,
+    verified_group_ids,
 )
 from storage.table_client import NewsStore, QueryPage
 
@@ -65,6 +66,32 @@ def test_aliases_resolve_to_original_ids_and_reject_unknown_ids():
     assert resolved == original
     with pytest.raises(ValueError):
         parse_groups(json.dumps({"groups": [_group(["h00", "h99"])]}), aliases, item_ids)
+
+
+def test_distinct_cves_cannot_be_grouped_but_matching_cves_can(caplog):
+    items = prepare_items([
+        {"id": "a", "title": "Exchange CVE-2026-12345"},
+        {"id": "b", "title": "Exchange CVE-2026-99999"},
+        {"id": "c", "title": "IIS CVE-2026-11111"},
+        {"id": "d", "title": "IIS cve-2026-11111 emergency patch"},
+    ])
+    groups = parse_groups(json.dumps({"groups": [_group(["a", "b"]), _group(["c", "d"])]}), items)
+    assert [group["itemIds"] for group in groups] == [["c", "d"]]
+    assert "Discarded story group containing 2 distinct CVE identifiers" in caplog.text
+
+
+def test_verification_requires_exact_boolean_result_for_every_group():
+    assert verified_group_ids(json.dumps({"results": [
+        {"id": "g00", "sameEvent": True}, {"id": "g01", "sameEvent": False},
+    ]}), {"g00", "g01"}) == {"g00"}
+    for results in (
+        [{"id": "g00", "sameEvent": True}],
+        [{"id": "g00", "sameEvent": True}, {"id": "g00", "sameEvent": False}],
+        [{"id": "g00", "sameEvent": "true"}, {"id": "g01", "sameEvent": False}],
+        [{"id": "g00", "sameEvent": True}, {"id": "g99", "sameEvent": True}],
+    ):
+        with pytest.raises(ValueError):
+            verified_group_ids(json.dumps({"results": results}), {"g00", "g01"})
 
 
 @pytest.mark.parametrize("groups", [
@@ -182,11 +209,17 @@ def test_background_run_uses_only_metadata_and_skips_unchanged(monkeypatch):
     store.get_story_groups.return_value = None
     store.reserve_story_group_call.return_value = True
     client = MagicMock()
-    client.chat.completions.create.return_value = SimpleNamespace(
+    grouping_response = SimpleNamespace(
         choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(
             content=json.dumps({"groups": [_group(["h00", "h01"])]}),
         ))],
     )
+    verification_response = SimpleNamespace(
+        choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(
+            content=json.dumps({"results": [{"id": "g00", "sameEvent": True}]}),
+        ))],
+    )
+    client.chat.completions.create.side_effect = [grouping_response, verification_response]
     monkeypatch.setattr(function_app, "get_settings", lambda: settings)
     monkeypatch.setattr(function_app, "_store", lambda: store)
     monkeypatch.setattr(openai, "AzureOpenAI", lambda **_kwargs: client)
@@ -194,22 +227,41 @@ def test_background_run_uses_only_metadata_and_skips_unchanged(monkeypatch):
     function_app._run_story_grouping()
     digest, groups = store.save_story_groups.call_args.args
     assert groups[0]["itemIds"] == ["a", "b"]
-    request = client.chat.completions.create.call_args.kwargs
+    request = client.chat.completions.create.call_args_list[0].kwargs
     assert request["max_tokens"] == 1600
     assert "CanonicalUrl" not in request["messages"][1]["content"]
     assert [item["id"] for item in json.loads(request["messages"][1]["content"])] == ["h00", "h01"]
     store.get_story_groups.return_value = {"Fingerprint": digest, "Groups": json.dumps(groups)}
     function_app._run_story_grouping()
-    assert client.chat.completions.create.call_count == 1
-    assert store.reserve_story_group_call.call_count == 1
+    assert client.chat.completions.create.call_count == 2
+    assert store.reserve_story_group_call.call_count == 2
 
     store.get_story_groups.return_value = None
     store.reserve_story_group_call.return_value = False
     function_app._run_story_grouping()
-    assert client.chat.completions.create.call_count == 1
+    assert client.chat.completions.create.call_count == 2
 
     store.reserve_story_group_call.return_value = True
-    client.chat.completions.create.return_value.choices[0].message.content = '{"groups": [{"itemIds": ["a", "missing"]}]}'
+    grouping_response.choices[0].message.content = '{"groups": [{"itemIds": ["a", "missing"]}]}'
+    client.chat.completions.create.side_effect = [grouping_response]
     with pytest.raises(ValueError):
         function_app._run_story_grouping()
     assert store.save_story_groups.call_count == 1
+
+    grouping_response.choices[0].message.content = json.dumps({"groups": [_group(["h00", "h01"])]})
+    client.chat.completions.create.side_effect = [grouping_response]
+    store.reserve_story_group_call.side_effect = [True, False]
+    function_app._run_story_grouping()
+    assert store.save_story_groups.call_count == 1
+
+    store.reserve_story_group_call.side_effect = None
+    verification_response.choices[0].message.content = '{"results": []}'
+    client.chat.completions.create.side_effect = [grouping_response, verification_response]
+    with pytest.raises(ValueError):
+        function_app._run_story_grouping()
+    assert store.save_story_groups.call_count == 1
+
+    verification_response.choices[0].message.content = '{"results": [{"id": "g00", "sameEvent": false}]}'
+    client.chat.completions.create.side_effect = [grouping_response, verification_response]
+    function_app._run_story_grouping()
+    assert store.save_story_groups.call_args.args[1] == []
