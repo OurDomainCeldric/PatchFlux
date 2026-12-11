@@ -56,6 +56,17 @@ def test_valid_groups_keep_ids_stable_when_members_join():
     assert fingerprint(items) == fingerprint(items)
 
 
+def test_aliases_resolve_to_original_ids_and_reject_unknown_ids():
+    items = _items()
+    aliases = [{**item, "id": f"h{index:02d}"} for index, item in enumerate(items)]
+    item_ids = {alias["id"]: item["id"] for alias, item in zip(aliases, items, strict=True)}
+    original = parse_groups(json.dumps({"groups": [_group(["a", "b"])]}), items)
+    resolved = parse_groups(json.dumps({"groups": [_group(["h00", "h01"])]}), aliases, item_ids)
+    assert resolved == original
+    with pytest.raises(ValueError):
+        parse_groups(json.dumps({"groups": [_group(["h00", "h99"])]}), aliases, item_ids)
+
+
 @pytest.mark.parametrize("groups", [
     [_group(["a", "missing"])],
     [_group(["a", "a"])],
@@ -173,7 +184,7 @@ def test_background_run_uses_only_metadata_and_skips_unchanged(monkeypatch):
     client = MagicMock()
     client.chat.completions.create.return_value = SimpleNamespace(
         choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(
-            content=json.dumps({"groups": [_group(["a", "b"])]}),
+            content=json.dumps({"groups": [_group(["h00", "h01"])]}),
         ))],
     )
     monkeypatch.setattr(function_app, "get_settings", lambda: settings)
@@ -186,6 +197,7 @@ def test_background_run_uses_only_metadata_and_skips_unchanged(monkeypatch):
     request = client.chat.completions.create.call_args.kwargs
     assert request["max_tokens"] == 1600
     assert "CanonicalUrl" not in request["messages"][1]["content"]
+    assert [item["id"] for item in json.loads(request["messages"][1]["content"])] == ["h00", "h01"]
     store.get_story_groups.return_value = {"Fingerprint": digest, "Groups": json.dumps(groups)}
     function_app._run_story_grouping()
     assert client.chat.completions.create.call_count == 1

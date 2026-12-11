@@ -535,11 +535,13 @@ def _run_story_grouping() -> None:
             timeout=45.0,
             max_retries=0,
         )
+        prompt_items = [{**item, "id": f"h{index:02d}"} for index, item in enumerate(items)]
+        item_ids = {prompt["id"]: item["id"] for prompt, item in zip(prompt_items, items, strict=True)}
         response = client.chat.completions.create(
             model=settings.ai_deployment,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": json.dumps(items, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps(prompt_items, ensure_ascii=False)},
             ],
             max_tokens=MAX_OUTPUT_TOKENS,
             temperature=0.0,
@@ -550,7 +552,7 @@ def _run_story_grouping() -> None:
         content = response.choices[0].message.content
         if not content:
             raise ValueError("Story grouping response was empty")
-        groups = parse_groups(content, items)
+        groups = parse_groups(content, prompt_items, item_ids)
         if previous:
             preserve_group_ids(groups, json.loads(previous["Groups"]))
         store.save_story_groups(digest, groups)
