@@ -43,6 +43,9 @@ jobs:
       - name: Lint
         run: npm run lint -- --quiet
 
+      - name: Tests
+        run: npm test
+
       - name: Build (static export)
         env:
           NEXT_PUBLIC_API_BASE_URL: /api
