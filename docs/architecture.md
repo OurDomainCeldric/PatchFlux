@@ -83,6 +83,11 @@ feeds.
 - `/api/feed.xml`
 - `/api/atom.xml`
 
+The main news list excludes `m365-roadmap` through the optional
+`/api/news?exclude_source=m365-roadmap` filter, applied before pagination.
+The AI event-grouping input excludes it as well. The source remains available
+to other API consumers and in `/api/roadmap`.
+
 ### Source adapter model
 
 Every source adapter implements the `SourceAdapter` interface in [apps/functions/sources/base.py](/F:/GitRepos/PatchFlux/apps/functions/sources/base.py:1).

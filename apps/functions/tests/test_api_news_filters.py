@@ -61,3 +61,19 @@ def test_api_news_can_exclude_cves_without_hiding_untagged(monkeypatch) -> None:
     assert response.headers["Cache-Control"] == "public, max-age=10, stale-while-revalidate=0"
     assert payload["count"] == 1
     assert payload["items"][0]["title"] == "Windows admins discuss April servicing rollout"
+
+
+def test_api_news_passes_optional_source_exclusion_to_storage(monkeypatch) -> None:
+    class Store(_FakeStore):
+        def query_page(self, **kwargs: object) -> QueryPage:
+            assert kwargs["exclude_source_id"] == "m365-roadmap"
+            return super().query_page(**kwargs)
+
+    monkeypatch.setattr(function_app, "_store", lambda: Store())
+    req = func.HttpRequest(
+        method="GET",
+        url="https://example.com/api/news",
+        params={"exclude_source": "m365-roadmap"},
+        body=b"",
+    )
+    assert function_app.api_news(req).status_code == 200

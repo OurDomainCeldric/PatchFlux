@@ -225,6 +225,7 @@ def test_background_run_uses_only_metadata_and_skips_unchanged(monkeypatch):
     monkeypatch.setattr(openai, "AzureOpenAI", lambda **_kwargs: client)
 
     function_app._run_story_grouping()
+    assert store.query_page.call_args.kwargs["exclude_source_id"] == "m365-roadmap"
     digest, groups = store.save_story_groups.call_args.args
     assert groups[0]["itemIds"] == ["a", "b"]
     request = client.chat.completions.create.call_args_list[0].kwargs

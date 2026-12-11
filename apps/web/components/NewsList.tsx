@@ -62,7 +62,7 @@ export function NewsList({ pathname }: NewsListProps) {
   const hasNoSelectedTopics = filters.topics.size === 0;
 
   const fetchOptions = useMemo(() => {
-    const opts: Parameters<typeof fetchNews>[0] = { limit: PAGE_SIZE };
+    const opts: Parameters<typeof fetchNews>[0] = { limit: PAGE_SIZE, excludeSource: "m365-roadmap" };
     if (filters.source) opts.source = filters.source;
     if (filters.product) opts.product = filters.product;
     if (filters.lang === "de" || filters.lang === "en") opts.lang = filters.lang;
