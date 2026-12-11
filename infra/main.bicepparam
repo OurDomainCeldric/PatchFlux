@@ -24,6 +24,7 @@ param deployAiGate = true
 param aiMaxMonthlyUsd = 5
 param aiLocation = 'westeurope'
 
-// Optional: set these to link the Static Web App to a GitHub repo for auto-deploy.
-// param repositoryUrl = 'https://github.com/<owner>/PatchFlux'
-// param repositoryBranch = 'main'
+// Preserve the existing Static Web App repository association. The web
+// workflow builds and uploads the static export directly.
+param repositoryUrl = 'https://github.com/OurDomainCeldric/PatchFlux'
+param repositoryBranch = 'main'

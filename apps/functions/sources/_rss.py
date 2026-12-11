@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
+from functools import lru_cache
 
 import feedparser
 import httpx
@@ -42,7 +44,10 @@ MICROSOFT_TITLE_KEYWORDS: tuple[str, ...] = (
     "xbox",
     "github",
     ".net",
+    "asp.net",
+    "ajax.net",
     "dotnet",
+    "dotnetnuke",
     "visual studio",
     "vscode",
     "vs code",
@@ -99,16 +104,30 @@ PRODUCT_KEYWORDS: dict[str, tuple[str, ...]] = {
     "xbox": ("xbox",),
     "copilot": ("copilot",),
     "github": ("github",),
-    "dotnet": (".net", "dotnet"),
+    "dotnet": (".net", "asp.net", "ajax.net", "dotnet", "dotnetnuke"),
+}
+
+
+@lru_cache(maxsize=256)
+def _keyword_pattern(keyword: str) -> re.Pattern[str]:
+    keyword = keyword.strip()
+    suffix = r"(?![\s_]+rates?\b)" if keyword.casefold() == "exchange" else ""
+    # Underscores separate identifiers; contiguous digits can denote a version.
+    boundary = r"(?=$|[\W_]|\d+(?![^\W_]))"
+    return re.compile(r"(?<![^\W_])" + re.escape(keyword) + boundary + suffix, re.IGNORECASE)
+
+
+_PRODUCT_PATTERNS = {
+    product: tuple(_keyword_pattern(keyword) for keyword in keywords)
+    for product, keywords in PRODUCT_KEYWORDS.items()
 }
 
 
 def extract_products(title: str) -> tuple[str, ...]:
-    haystack = title.lower()
     found = {
         product
-        for product, needles in PRODUCT_KEYWORDS.items()
-        if any(n in haystack for n in needles)
+        for product, patterns in _PRODUCT_PATTERNS.items()
+        if any(pattern.search(title) for pattern in patterns)
     }
     return tuple(sorted(found))
 
@@ -176,13 +195,13 @@ def parse_feed_to_items(
 ) -> list[NewsItem]:
     """Parse a feed body into NewsItems. Skips entries without URL/title/date.
 
-    If ``title_keywords`` is given, only entries whose title contains at least
-    one of the keywords (case-insensitive) are kept. This is used for broad
+    If ``title_keywords`` is given, only entries whose title matches at least
+    one keyword at word boundaries (case-insensitive) are kept. This is used for broad
     feeds (e.g. Heise newsticker) to narrow down to the project's topic.
     """
     feed = feedparser.parse(body)
     items: list[NewsItem] = []
-    needles = tuple(k.lower() for k in title_keywords) if title_keywords else None
+    needles = tuple(_keyword_pattern(k) for k in title_keywords) if title_keywords else None
     for entry in feed.entries:
         title = (entry.get("title") or "").strip()
         link = (entry.get("link") or "").strip()
@@ -191,10 +210,8 @@ def parse_feed_to_items(
             continue
         if is_excluded_offer(source_id, title):
             continue
-        if needles is not None:
-            low = title.lower()
-            if not any(n in low for n in needles):
-                continue
+        if needles is not None and not any(pattern.search(title) for pattern in needles):
+            continue
 
         author = None
         if entry.get("author"):

@@ -25,6 +25,7 @@ _TOPIC_PATTERNS: dict[Topic, tuple[re.Pattern[str], ...]] = {
         re.compile(p, re.IGNORECASE)
         for p in (
             r"\bnow (generally )?available\b",
+            r"\bgenerally available\b",
             r"general availability\b",
             r"\bga\b",
             r"public preview\b",
@@ -62,8 +63,6 @@ _TOPIC_PATTERNS: dict[Topic, tuple[re.Pattern[str], ...]] = {
             r"\beol\b",
             r"\bstart consuming\b",
             r"\bconsum(?:e|es|ing)\b.*\bminutes\b",
-            r"\brequires?\b",
-            r"\brequired\b",
             r"\bdecommission(?:ed|ing)?\b",
             r"\bremov(?:e|es|ed|ing)\b",
             r"\bmigration required\b",
@@ -90,7 +89,7 @@ _TOPIC_PATTERNS: dict[Topic, tuple[re.Pattern[str], ...]] = {
             r"\battack",
             r"\bmalware\b",
             r"\bransomware\b",
-            r"\bbreach\b",
+            r"\bbreach(?:ed|es)?\b",
             r"\bleak\b",
             r"\bphishing\b",
             r"\bbackdoor\b",
@@ -99,7 +98,6 @@ _TOPIC_PATTERNS: dict[Topic, tuple[re.Pattern[str], ...]] = {
             r"\bthreat\b",
             r"\bmitigat(?:e|es|ed|ion)\b",
             r"\bpatch(?:ed|es)?\b",
-            r"\bcritical\b",
             r"\bpatch (now|immediately|asap)\b",
             r"\badvisory\b",
         )
@@ -111,9 +109,6 @@ _TOPIC_PATTERNS: dict[Topic, tuple[re.Pattern[str], ...]] = {
             r"\bdata residency\b",
             r"\bsovereign(?:ty|\s+cloud)\b",
             r"\beu[\s\-]cloud\b",
-            r"\beu region\b",
-            r"\bdeutschland\b",
-            r"\bgermany\b",
             r"\bdsgvo\b",
             r"\bgdpr\b",
             r"\bbsi\b",
@@ -130,7 +125,7 @@ _TOPIC_PATTERNS: dict[Topic, tuple[re.Pattern[str], ...]] = {
         re.compile(p, re.IGNORECASE)
         for p in (
             r"\boutage\b",
-            r"\bincident\b",
+            r"\bservice incident\b",
             r"\bservice disruption\b",
             r"\bdisruption\b",
             r"\bdegrad(ed|ation)\b",
@@ -150,12 +145,10 @@ _TOPIC_PATTERNS: dict[Topic, tuple[re.Pattern[str], ...]] = {
 # the headline wording.
 _SOURCE_TOPICS: dict[str, tuple[Topic, ...]] = {
     "msrc": ("cve",),
-    "m365-roadmap": ("new-features", "changes"),
-    "azure-updates": ("new-features", "changes"),
+    "m365-roadmap": ("new-features",),
     "cisa-advisories": ("security",),
     "cisa-kev": ("cve",),
     "ms-security-blog": ("security",),
-    "github-blog": ("new-features", "changes"),
     "reddit-sysadmin": ("community",),
     "reddit-microsoft": ("community",),
 }

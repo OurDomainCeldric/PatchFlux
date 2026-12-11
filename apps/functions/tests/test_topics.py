@@ -1,6 +1,9 @@
 """Tests for topics.compute_topics."""
 from __future__ import annotations
 
+import pytest
+
+from priority import compute_priority
 from topics import ALL_TOPICS, compute_topics
 
 
@@ -70,6 +73,7 @@ def test_compliance_dsgvo() -> None:
 
 def test_outage_incident() -> None:
     assert "outage" in compute_topics("Azure outage affecting EU regions")
+    assert "outage" in compute_topics("Azure service incident affects Microsoft Teams")
 
 
 def test_outage_sign_in_failures() -> None:
@@ -108,7 +112,53 @@ def test_ms_security_blog_source_is_security() -> None:
     assert "security" in topics
 
 
-def test_github_blog_source_is_new_features_and_changes() -> None:
+def test_github_blog_classifies_headline_not_entire_source() -> None:
     topics = compute_topics("Dependabot now supports npm workspaces", source_id="github-blog")
     assert "new-features" in topics
-    assert "changes" in topics
+    assert "changes" not in topics
+
+
+@pytest.mark.parametrize(
+    ("title", "source", "expected", "absent"),
+    [
+        (
+            "GitHub Copilot code review will start consuming GitHub Actions minutes on June 1, 2026",
+            "github-blog",
+            "changes",
+            "new-features",
+        ),
+        (
+            "Microsoft releases emergency patches for critical ASP.NET flaw",
+            "",
+            "security",
+            "new-features",
+        ),
+        ("Microsoft says Outlook.com outage is causing sign-in failures", "", "outage", "compliance"),
+        ("Microsoft Teams custom apps now generally available", "m365-roadmap", "new-features", "changes"),
+    ],
+)
+def test_representative_headlines_are_not_overclassified(
+    title: str, source: str, expected: str, absent: str
+) -> None:
+    topics = compute_topics(title, source)
+    assert expected in topics
+    assert absent not in topics
+
+
+def test_generic_critical_and_requirement_are_not_security_or_changes() -> None:
+    assert compute_topics("Microsoft Teams requires critical thinking skills") == ()
+
+
+def test_github_repository_breach_is_security_not_outage() -> None:
+    topics = compute_topics(
+        "GitHub says hackers breached 4,300 internal repos in May incident",
+        source_id="bleeping-computer",
+    )
+    assert "security" in topics
+    assert "outage" not in topics
+
+
+def test_github_general_availability_is_a_notable_feature() -> None:
+    title = "Image generation in GitHub Copilot is generally available"
+    assert "new-features" in compute_topics(title, source_id="github-blog")
+    assert compute_priority(title, source_id="github-blog") == 1

@@ -1,0 +1,48 @@
+name: Monitor production
+
+on:
+  schedule:
+    - cron: "11,26,41,56 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: production-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test monitor
+        run: python -m unittest discover -s scripts -p 'test_check_production.py'
+      - name: Check production
+        id: smoke
+        run: python scripts/check_production.py
+      - name: Open incident issue
+        if: ${{ failure() && steps.smoke.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title='[monitor] PatchFlux production checks failed'
+          marker='<!-- patchflux-production-monitor -->'
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search '"PatchFlux production checks failed" in:title' --limit 100 \
+            --json number,title,author,body \
+            --jq '[.[] | select(.title == "[monitor] PatchFlux production checks failed" and .author.login == "github-actions[bot]" and (.body | contains("<!-- patchflux-production-monitor -->")))][0].number // empty')
+          if [ -n "$existing" ]; then
+            echo "Incident issue #$existing is already open"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+              --body "$marker
+          Production smoke checks failed after retries. Inspect the [workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) and the [operating guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/operations.md). Close this issue after investigating."
+          fi

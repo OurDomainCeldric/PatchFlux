@@ -4,6 +4,15 @@ This backlog captures the next recommended work for PatchFlux based on the curre
 
 Each entry includes the problem, the expected value, and a suggested implementation direction. Priorities are rough and should be revisited as production evidence changes.
 
+## Status update: December 11, 2026
+
+The entries below are a historical snapshot, not an up-to-date list of open
+issues. Public API routing, separate source-health states and success times,
+and intentional Reddit source disabling have since been addressed. The
+30-second refresh, ticker widget, faster ingestion, and Heise offer filtering
+are live. See [operations.md](operations.md) for current monitoring and
+diagnosis. Review infrastructure changes against production before deploying.
+
 ## P0 Betriebsstabilitaet
 
 ### P0: Repair public API routing

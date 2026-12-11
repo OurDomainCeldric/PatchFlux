@@ -2,11 +2,12 @@ name: Deploy Infrastructure (Bicep)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "infra/**"
-      - ".github/workflows/infra.yml"
+    inputs:
+      confirm:
+        description: "I reviewed the Azure what-if result and approve this deployment"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,6 +19,7 @@ env:
 
 jobs:
   deploy:
+    if: ${{ inputs.confirm }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

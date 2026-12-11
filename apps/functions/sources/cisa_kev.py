@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 import httpx
 
 from models.news_item import NewsItem
-from sources._rss import MICROSOFT_TITLE_KEYWORDS, parse_retry_after
+from sources._rss import MICROSOFT_TITLE_KEYWORDS, _keyword_pattern, parse_retry_after
 from sources.base import SourceAdapter, SourceFetchResult
 
 log = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ def _is_microsoft_relevant(entry: dict) -> bool:
     ).lower()
     if not haystack.strip():
         return False
-    return any(k in haystack for k in _KEV_KEYWORDS)
+    return any(_keyword_pattern(k).search(haystack) for k in _KEV_KEYWORDS)
 
 
 def _nvd_url(cve_id: str) -> str:

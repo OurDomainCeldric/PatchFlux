@@ -172,8 +172,7 @@ Widget routes inherit the existing anti-framing headers and are not embeddable.
 Clearly labelled Heise promotional offers are excluded both on ingest and when
 reading existing `NewsItems`; the stored rows are not deleted. Other sources and
 ordinary articles about workshops are not excluded by that rule. Product and
-topic aggregate counts can still include previously stored offers until a
-separately reviewed cleanup.
+topic aggregate counts also exclude these stored offers.
 
 ### Rollout checks
 

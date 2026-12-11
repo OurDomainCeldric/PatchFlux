@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from sources.cisa_kev import CISAKEVAdapter, parse_kev_payload
 
 
@@ -107,6 +109,53 @@ def test_parse_kev_payload_filters_non_microsoft_vendors() -> None:
     }
     items = parse_kev_payload(json.dumps(payload).encode("utf-8"))
     assert items == []
+
+
+def test_kev_filter_does_not_match_products_inside_unrelated_words() -> None:
+    payload = {"vulnerabilities": [{
+        "cveID": "CVE-2026-99999",
+        "vendorProject": "Steamship",
+        "product": "exchange rates",
+        "vulnerabilityName": "Authentication bypass",
+        "dateAdded": "2026-04-18",
+    }]}
+    assert parse_kev_payload(json.dumps(payload).encode("utf-8")) == []
+
+
+@pytest.mark.parametrize("product", ["Windows11", "Microsoft365", ".NET7", "vendor_Windows_server"])
+def test_kev_filter_preserves_versioned_and_underscored_names(product: str) -> None:
+    payload = {"vulnerabilities": [{
+        "cveID": "CVE-2026-12345",
+        "vendorProject": "Vendor",
+        "product": product,
+        "vulnerabilityName": "Vulnerability",
+        "dateAdded": "2026-04-18",
+    }]}
+    assert len(parse_kev_payload(json.dumps(payload).encode("utf-8"))) == 1
+
+
+@pytest.mark.parametrize(
+    ("cve", "vendor", "product"),
+    [
+        ("CVE-2021-23758", "Ajax.NET Professional", "Ajax.NET Professional"),
+        ("CVE-2018-15811", "DotNetNuke (DNN)", "DotNetNuke (DNN)"),
+    ],
+)
+def test_kev_preserves_catalogued_dotnet_products(cve: str, vendor: str, product: str) -> None:
+    payload = {"vulnerabilities": [{
+        "cveID": cve, "vendorProject": vendor, "product": product,
+        "vulnerabilityName": "Vulnerability", "dateAdded": "2021-04-20",
+    }]}
+    assert len(parse_kev_payload(json.dumps(payload).encode("utf-8"))) == 1
+
+
+def test_kev_does_not_match_entra_inside_central() -> None:
+    payload = {"vulnerabilities": [{
+        "cveID": "CVE-2026-86218", "vendorProject": "N-able", "product": "N-central",
+        "vulnerabilityName": "N-able N-central Static Code Injection Vulnerability",
+        "dateAdded": "2026-04-20",
+    }]}
+    assert parse_kev_payload(json.dumps(payload).encode("utf-8")) == []
 
 
 
