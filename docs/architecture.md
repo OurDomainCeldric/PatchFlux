@@ -65,12 +65,11 @@ the delay up to six hours. A longer valid `Retry-After` takes precedence. Manual
 ingests also respect this backoff. Successful fetches reset it. Conditional GET
 validators survive failures.
 
-The official roadmap bypasses the optional AI gate because its entries are
-already in scope; news writes use same-partition transactions of at most 100
-entities. On December 11, 2026, production telemetry showed repeated five-minute
-roadmap timer timeouts with substantial AI activity, preventing the following
-Azure Updates fetch. These changes address that observed failure mode but must
-be verified in production after deployment.
+The official roadmap and Azure Updates bypass the optional AI gate because their
+entries are already in scope; news writes use same-partition transactions of at
+most 100 entities. On December 11, 2026, production telemetry showed that
+per-item AI classification could exhaust the five-minute timer limit for these
+feeds.
 
 ### Public read endpoints
 

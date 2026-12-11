@@ -231,3 +231,14 @@ def test_gate_bypasses_official_roadmap_without_calls() -> None:
     assert stats.bypassed == 1
     assert stats.per_source["m365-roadmap"]["bypassed"] == 1
     assert client.calls == []
+
+
+def test_gate_bypasses_official_azure_updates_without_calls() -> None:
+    client = _FakeClient([])
+    stats = GateRunStats()
+    items = [_mk_item("Azure update one"), _mk_item("Azure update two")]
+    assert _gate(client).process(items, source_id="azure-updates", stats=stats) == items
+    assert stats.calls == 0
+    assert stats.bypassed == 2
+    assert stats.per_source["azure-updates"]["bypassed"] == 2
+    assert client.calls == []
