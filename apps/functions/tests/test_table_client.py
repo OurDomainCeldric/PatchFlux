@@ -12,6 +12,7 @@ from azure.data.tables import TableEntity
 
 from models.news_item import NewsItem
 from relevance import is_excluded_offer
+from storage import table_client
 from storage.table_client import (
     NewsStore,
     _row_key,
@@ -64,6 +65,76 @@ def test_query_page_skips_existing_offers_before_limiting(monkeypatch):
     monkeypatch.setattr(NewsStore, "_news_client", lambda _self: Client())
     page = NewsStore(connection_string="unused").query_page(limit=1)
     assert [item["RowKey"] for item in page.items] == ["2"]
+
+
+def test_aggregate_counts_skip_old_offers_and_use_news_topics(monkeypatch):
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def query_entities(self, **_kwargs):
+            return [
+                {"SourceId": "heise", "Title": "heise-Angebot: Windows",
+                 "Products": "windows", "Tags": "security", "PublishedAt": datetime.now(UTC)},
+                {"SourceId": "heise", "Title": "Windows security update",
+                 "Products": "windows", "Tags": "security", "PublishedAt": datetime.now(UTC)},
+                {"SourceId": "other", "Title": "iX-Workshop: Windows",
+                 "Products": "windows", "Tags": "", "PublishedAt": datetime.now(UTC)},
+            ]
+
+    monkeypatch.setattr(NewsStore, "_news_client", lambda _self: Client())
+    store = NewsStore("unused")
+    assert store.product_counts(months_back=1) == {"windows": 2}
+    assert store.topic_counts(days=1) == {}
+
+
+def test_aggregate_scan_limits_include_excluded_rows(monkeypatch):
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.query_entities.return_value = iter([
+        {"SourceId": "heise", "Title": "heise-Angebot: Windows", "Products": "windows"},
+        {"SourceId": "other", "Title": "Windows outage", "Products": "windows"},
+    ])
+    monkeypatch.setattr(NewsStore, "_news_client", lambda _self: client)
+    store = NewsStore("unused")
+    assert store.product_counts(months_back=1, limit_per_month=1) == {}
+    client.query_entities.return_value = iter([
+        {"SourceId": "heise", "Title": "heise-Angebot: Windows"},
+        {"SourceId": "other", "Title": "Windows outage"},
+    ])
+    assert store.topic_counts(days=1, limit_per_month=1) == {}
+
+
+def test_topic_counts_match_serialized_headlines_across_month_boundary(monkeypatch):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 5, 1, 12, 0, tzinfo=tz)
+
+    client = MagicMock()
+    client.__enter__.return_value = client
+    records = {
+        "2026-05": [
+            {"SourceId": "heise", "Title": "iX-Workshop: Windows outage",
+             "PublishedAt": FixedDatetime(2026, 5, 1, tzinfo=UTC)},
+        ],
+        "2026-04": [
+            {"SourceId": "heise", "Title": "Microsoft says Outlook.com outage is causing sign-in failures",
+             "PublishedAt": FixedDatetime(2026, 4, 30, tzinfo=UTC), "Tags": "security"},
+            {"SourceId": "msrc", "Title": "CVE-2026-12345 Microsoft Edge Vulnerability",
+             "PublishedAt": FixedDatetime(2026, 4, 30, tzinfo=UTC), "Tags": "security"},
+        ],
+    }
+    client.query_entities.side_effect = lambda *, query_filter: iter(
+        records[query_filter.split("'")[1]]
+    )
+    monkeypatch.setattr(NewsStore, "_news_client", lambda _self: client)
+    monkeypatch.setattr(table_client, "datetime", FixedDatetime)
+    assert NewsStore("unused").topic_counts(days=2) == {"outage": 1, "cve": 1}
+    assert client.query_entities.call_count == 2
 
 
 def test_upsert_many_batches_per_partition_and_deduplicates(monkeypatch):

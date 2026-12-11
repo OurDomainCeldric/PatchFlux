@@ -2,7 +2,67 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from sources import _rss
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Internet outage hits ISP", "Steamship exchange rates", "Microsoft Fabrication facility"],
+)
+def test_product_matching_avoids_substrings_inside_words(title: str) -> None:
+    assert _rss.extract_products(title) == ()
+
+
+def test_keyword_filter_uses_word_boundaries() -> None:
+    body = b"""<rss version="2.0"><channel>
+      <item><title>Internet outage hits ISP</title>
+        <link>https://example.com/1</link>
+        <pubDate>Mon, 27 Apr 2026 12:00:00 GMT</pubDate></item>
+      <item><title>Microsoft Teams custom apps now generally available</title>
+        <link>https://example.com/2</link>
+        <pubDate>Mon, 27 Apr 2026 12:00:00 GMT</pubDate></item>
+    </channel></rss>"""
+    items = _rss.parse_feed_to_items(
+        body, source_id="heise", source_name="heise", title_keywords=_rss.MICROSOFT_TITLE_KEYWORDS
+    )
+    assert [item.title for item in items] == ["Microsoft Teams custom apps now generally available"]
+    assert "teams" in items[0].products
+
+
+@pytest.mark.parametrize(
+    ("title", "product"),
+    [
+        ("Windows11 security update", "windows"),
+        (".NET7 vulnerability fixed", "dotnet"),
+        ("vendor_Windows_server vulnerability", "windows"),
+        ("Microsoft365 security update", None),
+        ("Microsoft_365 security update", None),
+    ],
+)
+def test_keyword_filter_preserves_versioned_and_underscored_names(
+    title: str, product: str | None
+) -> None:
+    body = f"""<rss version="2.0"><channel><item>
+      <title>{title}</title><link>https://example.com/1</link>
+      <pubDate>Mon, 27 Apr 2026 12:00:00 GMT</pubDate>
+    </item></channel></rss>""".encode()
+    items = _rss.parse_feed_to_items(
+        body, source_id="heise", source_name="heise", title_keywords=_rss.MICROSOFT_TITLE_KEYWORDS
+    )
+    assert [item.title for item in items] == [title]
+    if product:
+        assert product in items[0].products
+
+
+def test_product_matching_keeps_existing_security_metadata() -> None:
+    assert _rss.extract_products("Microsoft releases emergency patches for critical ASP.NET flaw") == (
+        "dotnet",
+    )
+    assert _rss.extract_products(
+        "GitHub Copilot code review will start consuming GitHub Actions minutes on June 1, 2026"
+    ) == ("copilot", "github")
 
 
 def test_heise_promotional_workshops_are_not_ingested() -> None:

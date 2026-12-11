@@ -6,7 +6,7 @@
 //   * Application Insights (workspace-based)
 //   * Consumption Flex Plan (Linux)   — hosts the Python Functions app
 //   * Function App (Python 3.11, v2)  — ingest + api
-//   * Static Web App (Free)           — hosts the Next.js frontend
+//   * Static Web App (Standard)       — hosts the Next.js frontend and proxies /api to Functions
 //
 // Target scope : resourceGroup
 // Target RG    : RG-NewsBot
@@ -175,6 +175,9 @@ resource functionApp 'Microsoft.Web/sites@2023-12-01' = {
   name: functionAppName
   location: location
   kind: 'functionapp,linux'
+  tags: {
+    'hidden-link: /app-insights-resource-id': appInsights.id
+  }
   identity: {
     type: 'SystemAssigned'
   }
@@ -278,30 +281,35 @@ resource functionApp 'Microsoft.Web/sites@2023-12-01' = {
 
 resource staticSite 'Microsoft.Web/staticSites@2023-12-01' = {
   name: staticSiteName
-  // Static Web Apps Free tier has limited regions; westeurope is supported.
   location: location
   sku: {
-    name: 'Free'
-    tier: 'Free'
+    name: 'Standard'
+    tier: 'Standard'
   }
   properties: {
     repositoryUrl: empty(repositoryUrl) ? null : repositoryUrl
     branch: empty(repositoryUrl) ? null : repositoryBranch
-    buildProperties: {
-      appLocation: 'apps/web'
-      outputLocation: 'out'
-    }
+    provider: empty(repositoryUrl) ? null : 'GitHub'
   }
 }
 
-// NOTE: Static Web Apps "linked backends" (transparent /api/* proxy) require
-// the Standard tier. To stay on the Free tier, the frontend talks to the
-// Function App directly. Function App CORS is scoped to the public site
-// origins (see ``functionAppAllowedOrigins``) rather than '*' so random
-// third-party pages cannot read our API from a user's browser. Set the
-// Next.js build-time env var
-//   NEXT_PUBLIC_API_BASE_URL = https://<functionApp>.azurewebsites.net/api
-// so the static export bakes the correct absolute URL.
+resource staticSiteDefaultBuild 'Microsoft.Web/staticSites/builds@2025-03-01' existing = {
+  parent: staticSite
+  name: 'default'
+}
+
+resource staticSiteBackend 'Microsoft.Web/staticSites/builds/linkedBackends@2025-03-01' = {
+  parent: staticSiteDefaultBuild
+  name: functionApp.name
+  properties: {
+    backendResourceId: functionApp.id
+    region: location
+  }
+}
+
+// The Standard-tier linked backend proxies same-origin /api/* requests to the
+// Function App. Keep Function App CORS scoped to the public site origins and
+// local development rather than allowing arbitrary origins.
 
 output storageAccountName string = storage.name
 output functionAppName string = functionApp.name

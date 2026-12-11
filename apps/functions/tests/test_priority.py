@@ -65,6 +65,10 @@ def test_boring_title_is_zero() -> None:
     assert compute_priority("Weekly wrap: Community events in May") == 0
 
 
+def test_german_outage_is_not_automatically_hot() -> None:
+    assert compute_priority("Microsoft says Outlook.com outage affects Germany") == 1
+
+
 def test_empty_title() -> None:
     assert compute_priority("") == 0
 
