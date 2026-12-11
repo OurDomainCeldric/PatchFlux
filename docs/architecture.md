@@ -179,9 +179,12 @@ retains its anti-framing headers. Widget links open in a separate tab.
 When `STORY_GROUPS_ENABLED=true`, a separate 15-minute timer submits at most
 80 recent headlines, source names, dates, and internal IDs to the configured
 `gpt-4o-mini` deployment. No article text or URLs are sent. It stores only
-short German/English topic labels and article IDs, never a summary. Ambiguous
-headlines stay ungrouped; malformed model responses leave the previous result
-intact. Results expire after eight days. The browser only groups articles it
+short German/English topic labels and article IDs, never a summary. Candidate
+groups containing different CVE IDs are discarded; a second model call checks
+whether every headline concerns the same event. Both calls share the same
+monthly limit. Model judgments can still be wrong. Malformed responses or a
+missing verification budget leave the previous result intact. Results expire
+after eight days. The browser only groups articles it
 already loaded after applying the selected filters, and never removes them;
 additional matching articles appear as further pages are loaded.
 
