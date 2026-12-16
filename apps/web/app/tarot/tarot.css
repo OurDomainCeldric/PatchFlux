@@ -77,15 +77,43 @@
 .secondary-action:hover { background: #ffffff10; }
 .tarot-page button:focus-visible, .tarot-page summary:focus-visible, .tarot-page a:focus-visible, .tarot-page input:focus-visible, .tarot-page textarea:focus-visible { outline: 3px solid #f8d792; outline-offset: 4px; }
 .tarot-page button:disabled { opacity: .5; cursor: not-allowed; }
-.spread-selector { position: relative; display: flex; flex-wrap: wrap; gap: 12px 25px; margin: 20px 0 0; padding: 0; border: 0; }
-.spread-selector legend { margin-bottom: 10px; color: #e3d2bc; font-size: 12px; }
-.spread-selector label, .daily-options label { display: flex; align-items: center; gap: 7px; color: #e0d1cf; font-size: 13px; cursor: pointer; }
+.spread-selector { position: relative; margin: 24px 0 0; padding: 0; border: 0; }
+.spread-selector legend { margin-bottom: 14px; color: #e7dacb; font-family: Georgia, serif; font-size: 19px; }
+.spread-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.spread-option { display: flex; position: relative; align-items: center; gap: 13px; min-height: 92px; padding: 15px; border: 1px solid #aa927259; background: #100d1c70; color: #e8dccb; cursor: pointer; transition: background .2s, border-color .2s; }
+.spread-option:has(input:checked) { border-color: #dbbd83; background: #d3b67d1e; box-shadow: inset 0 0 0 1px #d3b67d45; }
+.spread-option:hover { border-color: #d3b67d; }
+.spread-option input { position: absolute; top: 10px; right: 10px; }
+.spread-option strong, .spread-option small { display: block; }
+.spread-option strong { padding-right: 12px; font-family: Georgia, serif; font-size: 17px; font-weight: 400; }
+.spread-option small { margin-top: 6px; color: #bfb2bf; font-size: 11px; line-height: 1.5; }
+.spread-icon { flex: 0 0 42px; display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid #a68a60a8; border-radius: 50%; color: #dfc18d; font-size: 22px; }
+.daily-options label { display: flex; align-items: center; gap: 7px; color: #e0d1cf; font-size: 13px; cursor: pointer; }
 .spread-selector input, .daily-options input { accent-color: #d3b67d; }
+.daily-invitation { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 18px; padding: 20px; border: 1px solid #bca16b88; background: linear-gradient(110deg, #71583e42, #2d203a80); }
+.daily-invitation strong, .daily-invitation span { display: block; }
+.daily-invitation strong { margin-top: 8px; color: #f0dfc6; font-family: Georgia, serif; font-size: 19px; font-weight: 400; }
+.daily-invitation span { margin-top: 5px; color: #bfb2bf; font-size: 12px; }
+.daily-invitation button { flex-shrink: 0; }
 .daily-options { position: relative; margin-top: 16px; padding: 14px; border: 1px solid #a48b614d; background: #ffffff06; }
 .daily-options p { margin: 8px 0 0; color: #bfb2bf; font-size: 12px; line-height: 1.7; }
 .daily-options .tarot-error { color: #ffc9b7; text-align: left; }
 .daily-saved { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; color: #e1d3c4; font-size: 12px; }
 .text-action { padding: 2px 0; border: 0; background: none; color: #edcea0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.question-panel, .ai-reading { position: relative; margin: 22px 0 0; padding: 19px; border: 1px solid #a48b614d; background: #ffffff06; }
+.question-panel label { display: block; margin-bottom: 10px; color: #e6d4bf; font-family: Georgia, serif; font-size: 18px; }
+.question-panel label span { margin-left: 7px; color: #af9fa9; font-family: "Segoe UI", sans-serif; font-size: 11px; }
+.question-panel textarea { box-sizing: border-box; display: block; width: 100%; resize: vertical; padding: 12px; border: 1px solid #8a755e; border-radius: 2px; background: #120f1c; color: #f4ede0; font: inherit; font-size: 14px; line-height: 1.6; }
+.question-panel textarea::placeholder { color: #aa9ca9; }
+.question-panel p, .ai-reading > p:not(.section-kicker) { color: #bfb2bf; font-size: 12px; line-height: 1.7; }
+.question-panel .ai-availability { color: #e3c9a0; }
+.ai-reading { max-width: 700px; margin: 25px auto; }
+.ai-reading h3 { margin: 8px 0; color: #f4ede0; font-family: Georgia, serif; font-size: 25px; font-weight: 400; }
+.ai-reading blockquote { margin: 16px 0; padding-left: 14px; border-left: 2px solid #c9ab7a; color: #eee1d4; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ai-reading .tarot-error { color: #ffc9b7; text-align: left; }
+.ai-cancel { margin-left: 18px; }
+.ai-answer { margin-top: 20px; padding: 16px; border-left: 1px solid #c9ab7a; background: #ffffff08; }
+.ai-answer p:last-child { color: #e1d5d9; font-size: 14px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
 .spread-progress { position: relative; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 20px; margin: 18px 0 0; padding: 0; list-style: none; }
 .spread-progress li { display: flex; align-items: center; gap: 6px; color: #a99ba5; font-size: 11px; }
 .spread-progress li span { display: grid; width: 23px; height: 23px; place-items: center; border: 1px solid #826f5b; border-radius: 50%; }
@@ -136,21 +164,6 @@
 .reflection span { color: #d4b77e; font-size: 18px; }
 .reflection p { margin: 0; }.reflection strong { color: #e1d3c4; font-weight: 500; }
 .tarot-error { color: #ffc9b7; text-align: center; font-size: 13px; }
-.journal { position: relative; max-width: 948px; margin: 26px auto 0; padding: 28px 35px; border: 1px solid #78654f; background: #1d1727eb; box-shadow: 0 20px 80px #0005; }
-.journal h2 { margin: 8px 0 12px; color: #f4ede0; font-family: Georgia, serif; font-size: 30px; font-weight: 400; }
-.journal > p:not(.section-kicker), .journal-entries > p { color: #bfb2bf; font-size: 13px; line-height: 1.8; }
-.journal label { display: block; margin: 22px 0 8px; color: #e6d4bf; font-size: 12px; font-weight: 600; }
-.journal textarea { box-sizing: border-box; display: block; width: 100%; resize: vertical; padding: 12px; border: 1px solid #8a755e; border-radius: 2px; background: #120f1c; color: #f4ede0; font: inherit; font-size: 14px; line-height: 1.6; }
-.journal textarea::placeholder { color: #aa9ca9; }
-.journal .journal-context { color: #bbaaa9; font-size: 12px; line-height: 1.7; }
-.journal .storage-notice { color: #e4d3b3; }
-.journal .tarot-error { color: #ffc9b7; text-align: left; }
-.journal-entries { margin-top: 28px; }
-.journal-entries h3 { color: #ead8c1; font-family: Georgia, serif; font-size: 20px; font-weight: 400; }
-.journal-entry { margin-top: 12px; padding: 14px; border: 1px solid #9a806048; background: #ffffff05; overflow-wrap: anywhere; }
-.journal-entry-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: #cdb998; font-size: 11px; }
-.journal-delete { padding: 0; border: 0; background: none; color: #f0c4b8; text-decoration: underline; cursor: pointer; }
-.journal-entry-text { margin-bottom: 0; color: #e1d5d9; font-size: 13px; line-height: 1.75; white-space: pre-wrap; }
 .tarot-footer { max-width: 650px; margin: 35px auto 0; padding: 0 24px 35px; color: #a89ca9; text-align: center; font-size: 11px; line-height: 1.8; }
 .footer-ornament { color: #c3a87a; font-size: 15px; }
 .tarot-footer details { margin: 14px auto 0; max-width: 580px; }
@@ -160,7 +173,9 @@
   .tarot-header { padding: 22px; }.header-detail { display: none; }
   .tarot-intro { margin: 35px auto 29px; }.tarot-intro > p { font-size: 13px; }
   .reading-table { margin: 0 15px; padding: 25px 20px; }
-  .journal { margin: 20px 15px 0; padding: 25px 20px; }
+  .spread-grid { grid-template-columns: 1fr; gap: 8px; }
+  .spread-option { min-height: 68px; padding: 10px 14px; }
+  .daily-invitation { align-items: flex-start; flex-direction: column; }
   .result-layout { grid-template-columns: 1fr; gap: 24px; margin-top: 22px; }
   .reading-copy h3 { font-size: 36px; }.reading-copy { text-align: left; }
   .deck-stage { margin-top: 14px; }
