@@ -4,12 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { TAROT_CARDS, shuffleDeck, type DrawnCard, type TarotCard } from "@/lib/tarot";
 import { getDetailedMeaning } from "@/lib/tarot-meanings";
 import { deleteDaily, readDaily, writeDaily, type DailyCard } from "@/lib/tarot-storage";
-import { interpretTarot, tarotAiAvailability } from "@/lib/tarot-ai";
 import { TarotArt } from "@/components/TarotArt";
 
 type Phase = "welcome" | "shuffling" | "choosing" | "laying" | "revealed";
 type Spread = "single" | "three" | "daily";
-type AiAvailability = "checking" | "unavailable" | "downloadable" | "downloading" | "available" | "error";
 const positions = ["Vergangenheit", "Gegenwart", "Mögliche Entwicklung"];
 
 function localDate(): string {
@@ -50,13 +48,6 @@ export function TarotExperience() {
   const [dailyReadable, setDailyReadable] = useState(false);
   const [dailyError, setDailyError] = useState("");
   const [error, setError] = useState("");
-  const [question, setQuestion] = useState("");
-  const [aiAvailability, setAiAvailability] = useState<AiAvailability>("checking");
-  const [aiAnswer, setAiAnswer] = useState("");
-  const [aiError, setAiError] = useState("");
-  const [aiStatus, setAiStatus] = useState("");
-  const [aiRunning, setAiRunning] = useState(false);
-  const aiRequest = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busy = useRef(false);
   const resultRef = useRef<HTMLElement>(null);
@@ -64,17 +55,6 @@ export function TarotExperience() {
 
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
-    aiRequest.current?.abort();
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    tarotAiAvailability().then((availability) => {
-      if (active) setAiAvailability(availability);
-    }).catch(() => {
-      if (active) setAiAvailability("error");
-    });
-    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -103,7 +83,6 @@ export function TarotExperience() {
       setDailyError("Die gespeicherte Tageskarte ist nicht mehr im Kartenset enthalten und kann nicht angezeigt werden.");
       return;
     }
-    resetAi();
     setSelected([{ card, reversed: saved.card.reversed }]);
     setSpread("daily");
     setPhase("revealed");
@@ -150,7 +129,6 @@ export function TarotExperience() {
       return;
     }
     busy.current = true;
-    resetAi();
     setError("");
     setSelected([]);
     setDeck(shuffled);
@@ -197,54 +175,10 @@ export function TarotExperience() {
 
   function changeSpread(next: Spread) {
     if (busy.current || next === spread) return;
-    resetAi();
     setSpread(next);
     setSelected([]);
     setPhase("welcome");
     setError("");
-  }
-
-  function resetAi() {
-    aiRequest.current?.abort();
-    aiRequest.current = null;
-    setAiRunning(false);
-    setAiAnswer("");
-    setAiError("");
-    setAiStatus("");
-  }
-
-  async function askAi() {
-    if (aiRequest.current || !question.trim() || !selected.length) return;
-    const request = new AbortController();
-    aiRequest.current = request;
-    setAiRunning(true);
-    setAiAnswer("");
-    setAiError("");
-    setAiStatus(aiAvailability === "downloadable" || aiAvailability === "downloading"
-      ? "Das Sprachmodell wird vorbereitet. Der erste Download kann mehrere GB groß sein."
-      : "Deine persönliche Deutung entsteht auf diesem Gerät …");
-    try {
-      const answer = await interpretTarot(question, selected, request.signal, (progress) => {
-        if (aiRequest.current === request) setAiStatus(`Sprachmodell wird geladen: ${Math.round(progress * 100)} %`);
-      });
-      if (aiRequest.current === request) {
-        setAiAnswer(answer);
-        setAiAvailability("available");
-        setAiStatus("");
-      }
-    } catch (reason) {
-      if (aiRequest.current === request && !request.signal.aborted) {
-        setAiError(reason instanceof Error && reason.name === "NotAllowedError"
-          ? "Die lokale KI wurde vom Browser blockiert. Prüfe die Browser-Einstellungen und versuche es erneut."
-          : "Die lokale KI-Deutung konnte nicht erstellt werden. Bitte versuche es erneut; die Kartendeutung bleibt verfügbar.");
-        setAiStatus("");
-      }
-    } finally {
-      if (aiRequest.current === request) {
-        aiRequest.current = null;
-        setAiRunning(false);
-      }
-    }
   }
 
   function moveFocus(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -305,15 +239,6 @@ export function TarotExperience() {
               <button type="button" className="text-action" onClick={clearDaily}>Vergessen</button>
             </div>}
             {dailyError && <p className="tarot-error" role="alert">{dailyError}</p>}
-          </div>
-        )}
-        {phase === "welcome" && (
-          <div className="question-panel">
-            <label htmlFor="tarot-question">Was bewegt dich? <span>Optional</span></label>
-            <textarea id="tarot-question" maxLength={800} rows={2} value={question} onChange={(event) => { setQuestion(event.target.value); resetAi(); }} placeholder="Formuliere deine Frage für die Karten …" />
-            <p>Deine Frage bleibt auf diesem Gerät und wird nicht gespeichert. Nach der Legung kannst du optional eine lokale KI-Deutung starten.</p>
-            {(aiAvailability === "unavailable" || aiAvailability === "error") && <p className="ai-availability">Lokale KI ist in diesem Browser oder auf diesem Gerät nicht verfügbar. Die Karten funktionieren weiterhin ohne KI.</p>}
-            {(aiAvailability === "downloadable" || aiAvailability === "downloading") && <p className="ai-availability">Für die lokale KI kann einmalig ein Download von mehreren GB nötig sein.</p>}
           </div>
         )}
         <p className="phase-message" aria-live="polite">
@@ -388,26 +313,6 @@ export function TarotExperience() {
             })}
           </section>
         )}
-        {phase === "revealed" && question.trim() && (
-          <section className="ai-reading" aria-labelledby="ai-title">
-            <p className="section-kicker">DEIN PERSÖNLICHER IMPULS</p>
-            <h3 id="ai-title">Deine Frage an die Karten</h3>
-            <blockquote>{question}</blockquote>
-            <p>Die KI deutet deine Karten als Denkanstoß – keine Vorhersage oder professionelle Beratung. Frage und Deutung bleiben auf diesem Gerät und werden nicht gespeichert.</p>
-            {aiAvailability === "checking" && <p role="status">Lokale KI wird geprüft …</p>}
-            {aiAvailability === "unavailable" && <p>Lokale KI ist hier nicht verfügbar. Sie benötigt einen unterstützten Desktop-Browser und ein geeignetes Gerät.</p>}
-            {aiAvailability === "error" && <p role="alert">Die Verfügbarkeit der lokalen KI konnte nicht geprüft werden.</p>}
-            {(aiAvailability === "available" || aiAvailability === "downloadable" || aiAvailability === "downloading") && <>
-              {(aiAvailability === "downloadable" || aiAvailability === "downloading") && <p>Beim ersten Start kann der Browser ein Sprachmodell von mehreren GB herunterladen.</p>}
-              <button type="button" className="secondary-action" onClick={askAi} disabled={aiRunning}>{aiRunning ? "Deutung entsteht …" : aiAnswer ? "Erneut deuten" : "KI-Deutung lokal erstellen"}</button>
-              {aiRunning && <button type="button" className="text-action ai-cancel" onClick={resetAi}>Abbrechen</button>}
-            </>}
-            {aiStatus && <p role="status">{aiStatus}</p>}
-            {aiError && <p className="tarot-error" role="alert">{aiError}</p>}
-            {aiAnswer && <div className="ai-answer"><p className="meaning-label">KI-DEUTUNG</p><p>{aiAnswer}</p></div>}
-          </section>
-        )}
-
         {error && <p className="tarot-error" role="alert">{error}</p>}
         <div className="table-actions">
           {(phase === "welcome" || phase === "revealed") && (
@@ -427,7 +332,7 @@ export function TarotExperience() {
         <details>
           <summary>Über das Kartenset</summary>
           <p>Dieses Set umfasst 22 Karten der Großen und 56 der Kleinen Arkana mit Stäben, Kelchen, Schwertern und Münzen. Es folgt der Rider-Waite-Smith-Reihenfolge mit Kraft VIII und Gerechtigkeit XI. Umgekehrte Karten werden als eigene Perspektive gelesen; nicht alle Tarottraditionen verwenden sie.</p>
-          <p>Die Kartenmotive und deutschen Deutungen sind eigens für dieses Spiel gestaltet. Die Karten werden lokal im Browser zufällig gemischt. Die Tageskarte kann auf diesem Gerät gespeichert werden. Die optionale KI-Deutung nutzt ein lokales Sprachmodell deines Browsers.</p>
+          <p>Die Kartenmotive und deutschen Deutungen sind eigens für dieses Spiel gestaltet. Die Karten werden lokal im Browser zufällig gemischt. Die Tageskarte kann auf diesem Gerät gespeichert werden.</p>
           <p>Weiterlesen: <a href="https://ekliptio.com/learn/tarot-major-arcana/" target="_blank" rel="noopener nofollow">Große Arkana und Nummerierung</a> · <a href="https://crystalstones.com/learn-tarot" target="_blank" rel="noopener nofollow">Aufbau und Deutung</a></p>
         </details>
       </div>
